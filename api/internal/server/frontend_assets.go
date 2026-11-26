@@ -114,7 +114,7 @@ func registerFrontendRoutes(r *gin.Engine, h handlers) {
 		}
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_PUBLIC_URL_VALUE__"), []byte(appOrigin))
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_BUILD_VALUE__"), []byte(h.deps.frontendBuild))
-		head := appHead
+		head := appHead(h.deps.brand.ProductName())
 		if id, ok := documentPageID(urlPath); ok {
 			// The head depends on who asks: no shared cache may keep the page, and
 			// the browser must ask again before it reuses it.
@@ -123,6 +123,8 @@ func registerFrontendRoutes(r *gin.Engine, h handlers) {
 		}
 		head.Image = previewImage
 		index = bytes.Replace(index, []byte(shellTitle), head.render(c.Request.Context()), 1)
+		// After the page head, which replaces the generic title first.
+		index = h.deps.brand.applyToShell(index)
 		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	})
 }
