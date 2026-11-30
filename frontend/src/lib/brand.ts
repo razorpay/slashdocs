@@ -3,7 +3,12 @@
 // name and wordmark.
 declare global {
   interface Window {
-    __SLASHDOCS_BRAND__?: { name?: string; logo?: string; logoDark?: string };
+    __SLASHDOCS_BRAND__?: {
+      name?: string;
+      logo?: string;
+      logoDark?: string;
+      gradient?: string[];
+    };
   }
 }
 
@@ -42,4 +47,20 @@ export function brandLogo(): { light: string; dark?: string } | null {
     return null;
   }
   return { light: brand.logo, dark: brand.logoDark };
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+// brandGradient returns the deep and the bright stop of the operator's hero
+// gradient (SLASHDOCS_BRAND_GRADIENT), or null for the slashdocs blues.
+export function brandGradient(): { deep: string; bright: string } | null {
+  const stops = injectedBrand()?.gradient;
+  if (
+    !Array.isArray(stops) ||
+    stops.length !== 2 ||
+    !stops.every((c) => HEX_COLOR.test(c))
+  ) {
+    return null;
+  }
+  return { deep: stops[0].toLowerCase(), bright: stops[1].toLowerCase() };
 }

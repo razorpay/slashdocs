@@ -11,6 +11,7 @@ func TestLoadBrandReadsSettingsAndFiles(t *testing.T) {
 	env := map[string]string{
 		"SLASHDOCS_BRAND_NAME":           "Acme Artifacts",
 		"SLASHDOCS_BRAND_ACCENT_COLOR":   "#c94a00",
+		"SLASHDOCS_BRAND_GRADIENT":       "#003542,#006a8b",
 		"SLASHDOCS_BRAND_LOGO_FILE":      "/brand/logo.svg",
 		"SLASHDOCS_BRAND_LOGO_DARK_FILE": "/brand/logo-dark.svg",
 	}
