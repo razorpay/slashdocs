@@ -33,6 +33,9 @@ func TestParseBrandRejectsInvalidSettings(t *testing.T) {
 	}{
 		{"accent is not #rrggbb", BrandSettings{AccentColor: "orange"}, "accent color"},
 		{"accent is CSS injection", BrandSettings{AccentColor: "#fff;}body{display:none"}, "accent color"},
+		{"gradient has one stop", BrandSettings{Gradient: "#003542"}, "gradient"},
+		{"gradient has three stops", BrandSettings{Gradient: "#003542,#006a8b,#ffffff"}, "gradient"},
+		{"gradient is CSS injection", BrandSettings{Gradient: "#003542,#fff;}body{display:none"}, "gradient"},
 		{"name spans lines", BrandSettings{Name: "a\nb"}, "one line"},
 		{"logo is not XML", BrandSettings{Logo: []byte("PNG\x00")}, "not well-formed"},
 		{"logo is HTML", BrandSettings{Logo: []byte(`<html><body/></html>`)}, "want <svg>"},
@@ -84,6 +87,24 @@ func TestBrandAppliesNameLogoFaviconAndAccentToShell(t *testing.T) {
 	}
 	if strings.Contains(got, `href="/favicon.svg"`) {
 		t.Errorf("shell still links the slashdocs favicon:\n%s", got)
+	}
+}
+
+func TestBrandAppliesGradientToShell(t *testing.T) {
+	b := mustParseBrand(t, BrandSettings{Gradient: " #003542 , #006A8B "})
+	got := string(b.applyToShell([]byte(testBrandShell)))
+	for _, want := range []string{
+		`"gradient":["#003542","#006a8b"]`,
+		"--razorsense-border:linear-gradient(110deg,#006a8b,",
+		".dark{--razorsense-border:linear-gradient(110deg,#003542,#006a8b,",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("shell lacks %q:\n%s", want, got)
+		}
+	}
+	// A gradient alone keeps the slashdocs name and accent.
+	if !strings.Contains(got, "<title>slashdocs</title>") || strings.Contains(got, "--color-accent:") {
+		t.Errorf("gradient changed more than the gradient:\n%s", got)
 	}
 }
 

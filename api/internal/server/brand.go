@@ -39,12 +39,17 @@ type BrandSettings struct {
 	Favicon []byte
 	// AccentColor is a #rrggbb color for buttons, links and focus rings.
 	AccentColor string
+	// Gradient is two #rrggbb colors, comma-separated ("#003542,#006a8b"): the
+	// deep and the bright stop of the hero gradient behind the top of each page,
+	// and of the glow on the composer ring and selected rows.
+	Gradient string
 }
 
 // Brand is a validated BrandSettings, ready to serve.
 type Brand struct {
 	name        string
 	accentColor string
+	gradient    []string // [deep, bright], or nil for the slashdocs blues
 	assets      map[string]brandAsset
 }
 
@@ -72,6 +77,16 @@ func ParseBrand(settings BrandSettings) (Brand, error) {
 			return Brand{}, fmt.Errorf("brand accent color must look like #rrggbb (got %q)", settings.AccentColor)
 		}
 		b.accentColor = strings.ToLower(settings.AccentColor)
+	}
+	if settings.Gradient != "" {
+		stops := strings.Split(settings.Gradient, ",")
+		for i := range stops {
+			stops[i] = strings.ToLower(strings.TrimSpace(stops[i]))
+		}
+		if len(stops) != 2 || !brandAccentPattern.MatchString(stops[0]) || !brandAccentPattern.MatchString(stops[1]) {
+			return Brand{}, fmt.Errorf("brand gradient must be two colors like #003542,#006a8b (got %q)", settings.Gradient)
+		}
+		b.gradient = stops
 	}
 	for _, file := range []struct {
 		path, label string
@@ -136,7 +151,7 @@ func (b Brand) ProductName() string {
 
 // isBranded reports whether any brand setting differs from the slashdocs look.
 func (b Brand) isBranded() bool {
-	return b.name != "" || b.accentColor != "" || len(b.assets) > 0
+	return b.name != "" || b.accentColor != "" || b.gradient != nil || len(b.assets) > 0
 }
 
 func (b Brand) assetURL(path string) string {
@@ -151,17 +166,20 @@ func (b Brand) assetURL(path string) string {
 // the brand to the frontend and sets the accent color before the first paint.
 func (b Brand) shellFragment() []byte {
 	var out bytes.Buffer
-	config := map[string]string{"name": b.ProductName()}
+	config := map[string]any{"name": b.ProductName()}
 	if logo := b.assetURL(brandLogoPath); logo != "" {
 		config["logo"] = logo
 	}
 	if logoDark := b.assetURL(brandLogoDarkPath); logoDark != "" {
 		config["logoDark"] = logoDark
 	}
+	if b.gradient != nil {
+		config["gradient"] = b.gradient
+	}
 	// json.Marshal escapes <, > and &, so the value cannot close the script.
 	encoded, err := json.Marshal(config)
 	if err != nil {
-		panic(err) // unreachable: a map of strings always encodes
+		panic(err) // unreachable: strings and string slices always encode
 	}
 	out.WriteString("<script>window.__SLASHDOCS_BRAND__ = ")
 	out.Write(encoded)
@@ -173,6 +191,22 @@ func (b Brand) shellFragment() []byte {
 			"--color-accent-muted:color-mix(in oklab,%[1]s 12%%,white)}"+
 			".dark{--color-accent:%[1]s;--color-accent-strong:color-mix(in oklab,%[1]s 82%%,black);"+
 			"--color-accent-muted:color-mix(in oklab,%[1]s 24%%,#131415)}</style>\n", c)
+	}
+	if g := b.gradient; g != nil {
+		// The RazorSense tokens of styles.css, from the two validated stops: the
+		// ring around the composer and the wash behind a selected row. The
+		// backdrop itself is drawn by the frontend from window.__SLASHDOCS_BRAND__.
+		fmt.Fprintf(&out, "<style>:root{"+
+			"--razorsense-border:linear-gradient(110deg,%[2]s,color-mix(in oklab,%[2]s 55%%,white),"+
+			"color-mix(in oklab,%[2]s 20%%,white),color-mix(in oklab,%[2]s 55%%,white),%[2]s);"+
+			"--razorsense-wash-from:color-mix(in oklab,%[2]s 70%%,white);"+
+			"--razorsense-wash-via:color-mix(in oklab,%[2]s 45%%,white);"+
+			"--razorsense-wash-to:color-mix(in oklab,%[2]s 15%%,white)}"+
+			".dark{"+
+			"--razorsense-border:linear-gradient(110deg,%[1]s,%[2]s,color-mix(in oklab,%[2]s 60%%,white),%[2]s,%[1]s);"+
+			"--razorsense-wash-from:color-mix(in oklab,%[2]s 70%%,transparent);"+
+			"--razorsense-wash-via:color-mix(in oklab,%[2]s 40%%,transparent);"+
+			"--razorsense-wash-to:transparent}</style>\n", g[0], g[1])
 	}
 	return out.Bytes()
 }

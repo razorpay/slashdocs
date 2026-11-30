@@ -264,6 +264,7 @@ func loadBrand(getenv func(string) string, readFile func(string) ([]byte, error)
 	settings := server.BrandSettings{
 		Name:        getenv("SLASHDOCS_BRAND_NAME"),
 		AccentColor: getenv("SLASHDOCS_BRAND_ACCENT_COLOR"),
+		Gradient:    getenv("SLASHDOCS_BRAND_GRADIENT"),
 	}
 	for _, file := range []struct {
 		env    string
