@@ -265,6 +265,11 @@ type RzpGlassProps = RzpGlassConfig & {
    * e.g. `gradientMap2Src="/colorama-gradient-map-green.jpg"`
    */
   gradientMap2Src?: string;
+  /**
+   * URL to the gradient map of the center ellipse. Overrides the preset's and the
+   * dark overlay's. Changing this value re-initializes the WebGL context.
+   */
+  centerGradientMapSrc?: string;
   /** Callback when assets are loaded */
   onLoad?: () => void;
   /** Callback on error */
