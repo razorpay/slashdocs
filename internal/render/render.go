@@ -177,3 +177,89 @@ func Wrap(userHTML []byte, appOrigin string) []byte {
 func CSP(appOrigin string) string {
 	return "default-src 'none'; img-src * data: blob:; media-src * data: blob:; font-src * data: blob:; style-src * 'unsafe-inline'; script-src * 'unsafe-inline' 'unsafe-eval'; connect-src *; frame-src *; worker-src * blob:; object-src 'none'; frame-ancestors " + appOrigin
 }
+
+// AllowedHostsCSP is the Content-Security-Policy of a wrapper page when the
+// deployment limits documents to allowedHosts. Documents can still use inline
+// scripts and styles and data: and blob: URLs, and can load from and connect
+// to the render origin itself and https://<host> for each allowed host, but
+// nowhere else: a document, or a script it loads, cannot send its contents to
+// an arbitrary host by fetch, image, frame or form. With no allowed hosts it
+// returns CSP(appOrigin), so the setting is opt-in.
+func AllowedHostsCSP(appOrigin string, allowedHosts []string) string {
+	if len(allowedHosts) == 0 {
+		return CSP(appOrigin)
+	}
+	return "default-src 'none'; " + allowedHostsDirectives(allowedHosts) + "; frame-ancestors " + appOrigin
+}
+
+// PrintCSP is the Content-Security-Policy of the print view, which nothing
+// may frame. With allowed hosts it applies the same limits as
+// AllowedHostsCSP.
+func PrintCSP(allowedHosts []string) string {
+	if len(allowedHosts) == 0 {
+		return "default-src 'none'; img-src * data: blob:; media-src * data: blob:; font-src * data: blob:; style-src * 'unsafe-inline'; script-src 'unsafe-inline'; connect-src *; frame-ancestors 'none'; object-src 'none'"
+	}
+	return "default-src 'none'; " + allowedHostsDirectives(allowedHosts) + "; frame-ancestors 'none'"
+}
+
+func allowedHostsDirectives(allowedHosts []string) string {
+	sources := make([]string, 0, len(allowedHosts)+1)
+	sources = append(sources, "'self'")
+	for _, h := range allowedHosts {
+		sources = append(sources, "https://"+h)
+	}
+	src := strings.Join(sources, " ")
+	return strings.Join([]string{
+		"img-src " + src + " data: blob:",
+		"media-src " + src + " data: blob:",
+		"font-src " + src + " data:",
+		"style-src " + src + " 'unsafe-inline'",
+		"script-src " + src + " 'unsafe-inline' 'unsafe-eval'",
+		"connect-src " + src,
+		"frame-src " + src,
+		"worker-src " + src + " blob:",
+		"form-action 'none'",
+		"object-src 'none'",
+	}, "; ")
+}
+
+// ErrInvalidAllowedHost reports an entry of SLASHDOCS_RENDER_ALLOWED_HOSTS
+// that is not a plain hostname.
+var ErrInvalidAllowedHost = errors.New("invalid allowed host")
+
+// ParseAllowedHosts checks hostnames for AllowedHostsCSP. Each entry is a
+// lowercase hostname such as fonts.googleapis.com, optionally with a leading
+// "*." wildcard for its subdomains. Schemes, paths, ports and anything that
+// could change the policy are rejected.
+func ParseAllowedHosts(hosts []string) ([]string, error) {
+	out := make([]string, 0, len(hosts))
+	for _, raw := range hosts {
+		h := strings.ToLower(strings.TrimSpace(raw))
+		if h == "" {
+			continue
+		}
+		name := strings.TrimPrefix(h, "*.")
+		if !validHostname(name) {
+			return nil, fmt.Errorf("%w %q: use a hostname such as fonts.googleapis.com or *.example.com", ErrInvalidAllowedHost, raw)
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+func validHostname(name string) bool {
+	if name == "" || len(name) > 253 || !strings.Contains(name, ".") {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}

@@ -31,7 +31,10 @@ type Config struct {
 	// PreviousOrigins are app origins that this deployment used before. A
 	// request to one of them is sent to AppOrigin (see movedOriginMiddleware).
 	PreviousOrigins []string
-	OIDC            auth.OIDC
+	// RenderAllowedHosts limits where documents can load from and send to
+	// (see render.AllowedHostsCSP). Empty keeps documents unrestricted.
+	RenderAllowedHosts []string
+	OIDC               auth.OIDC
 	// PreviousOIDCIssuers are issuer URLs that OIDC used before. A user whose
 	// identity key came from one of them moves to the key of OIDC.Issuer.
 	PreviousOIDCIssuers []string
@@ -82,6 +85,7 @@ type dependencies struct {
 	sessionSecret        string
 	appOrigin            string
 	renderOrigin         string
+	renderAllowedHosts   []string
 	allowedOAuthDomains  []string
 	deployment           string
 	orgName              string
@@ -199,6 +203,7 @@ func New(cfg Config, opts ...Option) *Server {
 		sessionSecret:        cfg.SessionSecret,
 		appOrigin:            cfg.AppOrigin,
 		renderOrigin:         cfg.RenderOrigin,
+		renderAllowedHosts:   cfg.RenderAllowedHosts,
 		allowedOAuthDomains:  cfg.AllowedOAuthDomains,
 		deployment:           cfg.Deployment,
 		orgName:              cfg.OrgName,
