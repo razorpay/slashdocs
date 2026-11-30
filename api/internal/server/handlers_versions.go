@@ -613,7 +613,7 @@ func (h handlers) renderPrintVersion(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
-	c.Header("Content-Security-Policy", "default-src 'none'; img-src * data: blob:; media-src * data: blob:; font-src * data: blob:; style-src * 'unsafe-inline'; script-src 'unsafe-inline'; connect-src *; frame-ancestors 'none'; object-src 'none'")
+	c.Header("Content-Security-Policy", render.PrintCSP(h.deps.renderAllowedHosts))
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", printableHTML(b))
@@ -673,7 +673,7 @@ func (h handlers) renderVersion(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
-	c.Header("Content-Security-Policy", render.CSP(appOrigin))
+	c.Header("Content-Security-Policy", render.AllowedHostsCSP(appOrigin, h.deps.renderAllowedHosts))
 	observeHTML("render", len(b))
 	incRender("rendered", "success")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", render.Wrap(b, appOrigin))

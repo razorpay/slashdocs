@@ -36,6 +36,15 @@ hostnames match; local or throwaway setups can override this with
 `SLASHDOCS_ALLOW_UNSAFE_RENDER_ORIGIN=true`, accepting that uploaded documents
 can then script against the app origin.
 
+By default a document can load resources from, and connect to, any host. To
+keep documents from sending their contents elsewhere, set
+`SLASHDOCS_RENDER_ALLOWED_HOSTS` to a comma-separated list of hostnames (for
+example `fonts.googleapis.com,fonts.gstatic.com,cdn.jsdelivr.net`). Documents
+can then still use inline scripts and styles and `data:`/`blob:` URLs, but
+scripts, styles, fonts, images, media, frames, workers and `fetch`/WebSocket
+connections are limited to those hosts and the render origin, and forms cannot
+be submitted anywhere. Links still open normally.
+
 Direct visits to frontend pages on the render hostname redirect to the app
 hostname. Tokenized `/v/...` and `/print/...` document routes continue to run
 on the render hostname.
@@ -582,6 +591,7 @@ Terminate TLS at nginx, Caddy, or any reverse proxy of your choice.
 | `BLOB_BUCKET`             | S3-compatible bucket name for stored HTML versions.                                                                                                                  |
 | `SLASHDOCS_APP_ORIGIN`    | Public URL where the web UI is served. Also injected into the served `index.html` so the frontend can render correct copy-paste commands (CLI, curl, agent prompts). |
 | `SLASHDOCS_RENDER_ORIGIN` | Public URL where uploaded HTML is sandbox-rendered. Must use a different hostname from `SLASHDOCS_APP_ORIGIN` (see `SLASHDOCS_ALLOW_UNSAFE_RENDER_ORIGIN`).          |
+| `SLASHDOCS_RENDER_ALLOWED_HOSTS` | Optional. Comma-separated hostnames documents may load from and connect to; unset allows any host. See the render origin notes under Requirements. |
 | `SESSION_SECRET`          | Session signing key. At least 32 random bytes.                                                                                                                       |
 
 ### Sign-in (exactly one provider)
