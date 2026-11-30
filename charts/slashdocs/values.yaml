@@ -102,6 +102,9 @@ origins:
   # Comma-separated app origins that this deployment used before. The server
   # redirects them to `app`. Route these hosts to the Service too.
   previous: ""
+  # Comma-separated hostnames documents may load from and connect to (for
+  # example fonts.googleapis.com,cdn.jsdelivr.net). Empty allows any host.
+  renderAllowedHosts: ""
 
 # Sign-in. Configure exactly one of `googleOAuth` and `oidc` (setting
 # oidc.issuerURL switches the chart to the generic OIDC variables).
