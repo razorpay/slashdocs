@@ -15,20 +15,55 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 )
 
-// documentHeadTemplate replaces the generic <title> of the web app shell on
-// a document page. html/template escapes each value for its context.
-var documentHeadTemplate = template.Must(template.New("document head").Parse(`<title>{{.Title}} · slashdocs</title>
+// pageHeadTemplate replaces the generic <title> of the web app shell, so that
+// browser tabs and link previews name the page before the app loads.
+// html/template escapes each value for its context.
+var pageHeadTemplate = template.Must(template.New("page head").Parse(`<title>{{if .Document}}{{.Title}} · {{end}}slashdocs</title>
     <meta name="description" content="{{.Description}}" />
     <meta property="og:site_name" content="slashdocs" />
-    <meta property="og:type" content="article" />
+    <meta property="og:type" content="{{if .Document}}article{{else}}website{{end}}" />
     <meta property="og:title" content="{{.Title}}" />
     <meta property="og:description" content="{{.Description}}" />
 {{- if .URL}}
     <meta property="og:url" content="{{.URL}}" />
 {{- end}}
-    <meta name="twitter:card" content="summary" />`))
+{{- if .Image}}
+    <meta property="og:image" content="{{.Image}}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+{{- else}}
+    <meta name="twitter:card" content="summary" />
+{{- end}}`))
 
-type documentHeadData struct{ Title, Description, URL string }
+type pageHead struct {
+	Title, Description, URL string
+	// Image is the absolute URL of the link preview image. Link previews need
+	// an absolute URL, so there is none without an app origin.
+	Image string
+	// Document is true when the head describes a document the caller may read.
+	Document bool
+}
+
+var (
+	// appHead is the head of every page that is not a document page.
+	appHead = pageHead{Title: "slashdocs", Description: "The collaborative workspace for agentic organizations."}
+	// lockedDocumentHead is the head of a document page for a caller who may
+	// not read the document. It says the same as the neutral Slack card.
+	lockedDocumentHead = pageHead{Title: "slashdocs document", Description: "Sign in to see if you have access"}
+)
+
+// linkPreviewImage is the path of the link preview image in the web app build.
+const linkPreviewImage = "/link-preview.png"
+
+func (p pageHead) render(ctx context.Context) []byte {
+	var b bytes.Buffer
+	if err := pageHeadTemplate.Execute(&b, p); err != nil {
+		slog.WarnContext(ctx, "page head render failed", slog.Any("error", err))
+		return []byte(shellTitle)
+	}
+	return b.Bytes()
+}
 
 // documentHeadTimeout bounds the lookups behind the head of a document page,
 // so that a slow database or group directory delays the page by at most this
@@ -36,27 +71,21 @@ type documentHeadData struct{ Title, Description, URL string }
 // document.
 const documentHeadTimeout = time.Second
 
-// documentHead returns the <head> fragment of a document page, or nil to keep
-// the generic shell when the caller may not read the document or a lookup
-// fails. Unlike GET /v1/documents/:id, it adds nothing to the reader's
-// workspace and refreshes no group memberships.
-func (h handlers) documentHead(r *http.Request, documentID string) []byte {
+// documentHead returns the head of a document page, or lockedDocumentHead when
+// the caller may not read the document or a lookup fails. Unlike
+// GET /v1/documents/:id, it adds nothing to the reader's workspace and
+// refreshes no group memberships.
+func (h handlers) documentHead(r *http.Request, documentID string) pageHead {
 	ctx, cancel := context.WithTimeout(r.Context(), documentHeadTimeout)
 	defer cancel()
-	data, err := h.documentHeadData(r.WithContext(ctx), documentID)
+	head, err := h.documentHeadData(r.WithContext(ctx), documentID)
 	if err != nil {
 		slog.WarnContext(ctx, "document head lookup failed", slog.String("document_id", documentID), slog.Any("error", err))
-		return nil
 	}
-	if data == nil {
-		return nil
+	if head == nil {
+		return lockedDocumentHead
 	}
-	var b bytes.Buffer
-	if err := documentHeadTemplate.Execute(&b, data); err != nil {
-		slog.WarnContext(ctx, "document head render failed", slog.String("document_id", documentID), slog.Any("error", err))
-		return nil
-	}
-	return b.Bytes()
+	return *head
 }
 
 // documentHeadData authorizes the caller as GET /v1/documents/:id does, except
@@ -64,7 +93,7 @@ func (h handlers) documentHead(r *http.Request, documentID string) []byte {
 // head shows. It returns nil data and no error when the caller may not read
 // the document. Without fresh cached memberships, the principal has no groups,
 // so access through a group gives no head but other access still does.
-func (h handlers) documentHeadData(r *http.Request, documentID string) (*documentHeadData, error) {
+func (h handlers) documentHeadData(r *http.Request, documentID string) (*pageHead, error) {
 	ctx := r.Context()
 	p, err := h.deps.readerAuthenticator().Authenticate(r)
 	if errors.Is(err, auth.ErrUnauthorized) {
@@ -91,7 +120,7 @@ func (h handlers) documentHeadData(r *http.Request, documentID string) (*documen
 	if err != nil {
 		return nil, err
 	}
-	data := &documentHeadData{Title: d.Title, Description: documentDescription(d, preview)}
+	data := &pageHead{Title: d.Title, Description: documentDescription(d, preview), Document: true}
 	if h.deps.appOrigin != "" {
 		data.URL = notifications.DocumentURL(h.deps.appOrigin, d.ID)
 	}
