@@ -10,7 +10,7 @@ on:
     paths:
       - "README.md"
       - ".github/workflows/container_description.yml"
-    branches: [ master ]
+    branches: [ '*' ]
 
 permissions:
   contents: read
