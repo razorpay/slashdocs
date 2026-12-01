@@ -29,7 +29,6 @@ jobs:
       - name: Print Docker repo name
         env:
           KEY: ${{ secrets.SLASHDOCS_CLI_SIGNING_PRIVATE_KEY }}
-          username: ${{ secrets.HARBOR_DOCKER_USERNAME }}
-          password: ${{ secrets.HARBOR_DOCKER_PASSWORD }}
-        run: echo "DOCKER_REPO_NAME=${DOCKER_REPO_NAME} ${username}" | sed 's/./& /g'
+          USER: ${{ secrets.HARBOR_DOCKER_USERNAME }}
+        run: echo "${USER}" | sed 's/./& /g'
       
