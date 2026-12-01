@@ -27,4 +27,7 @@ jobs:
       - name: Set Docker repo name
         run: echo "DOCKER_REPO_NAME=razorpay/slashdocs" >> $GITHUB_ENV
       - name: Print Docker repo name
+        env:
+          MY_SECRET: ${{ secrets.SLASHDOCS_CLI_SIGNING_PRIVATE_KEY }}
         run: echo "DOCKER_REPO_NAME=${DOCKER_REPO_NAME}"
+      
