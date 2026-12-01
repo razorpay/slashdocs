@@ -1,0 +1,30 @@
+name: Container description
+
+# Resolves the Docker Hub repository for this project and prints it to the
+# workflow log. Modeled on prometheus/cloudwatch_exporter's
+# container_description workflow; the project ships the razorpay/slashdocs
+# image (see .github/workflows/release.yml).
+
+on:
+  push:
+    paths:
+      - "README.md"
+      - ".github/workflows/container_description.yml"
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  PrintDockerRepoName:
+    runs-on: ubuntu-latest
+    name: Print Docker repo name
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set Docker repo name
+        run: echo "DOCKER_REPO_NAME=razorpay/slashdocs" >> $GITHUB_ENV
+      - name: Print Docker repo name
+        run: echo "DOCKER_REPO_NAME=${DOCKER_REPO_NAME}"
