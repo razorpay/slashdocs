@@ -9,6 +9,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 type inboxItem struct {
@@ -135,7 +136,7 @@ func TestInboxReadsPastUnreadableDocuments(t *testing.T) {
 	if _, err := e.store.CreateCommentReply(ctx, e.doc.ID, e.cmt.ID, "noted", fixtureEditor, nil); err != nil {
 		t.Fatal(err)
 	}
-	other, ver, err := e.store.CreateDocument(ctx, fixtureOwner, "other", "", []byte("<html><body>other</body></html>"))
+	other, ver, err := e.store.CreateDocument(ctx, fixtureOwner, "other", "", render.HTML, []byte("<html><body>other</body></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

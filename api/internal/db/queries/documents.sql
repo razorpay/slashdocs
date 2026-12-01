@@ -3,8 +3,8 @@ SELECT owner_type, owner_id FROM documents WHERE id=$1;
 
 -- name: InsertDocument :exec
 -- The first version of a document is its seq 1.
-INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq)
-VALUES(@id,@title,@owner_type,@owner_id,NULLIF(@parent_folder_id::text,''),1);
+INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq,format)
+VALUES(@id,@title,@owner_type,@owner_id,NULLIF(@parent_folder_id::text,''),1,@format);
 
 -- name: UpdateDocumentCurrentVersion :exec
 UPDATE documents SET current_version_id=$1, updated_at=now() WHERE id=$2;
@@ -13,7 +13,7 @@ UPDATE documents SET current_version_id=$1, updated_at=now() WHERE id=$2;
 SELECT d.id,d.title,d.current_version_id,d.seq,d.owner_type,d.owner_id,
        COALESCE(u.email,'') AS owner_email,
        COALESCE(u.name,sa.name,'') AS owner_name,
-       COALESCE(d.parent_folder_id,'') AS parent_folder_id
+       COALESCE(d.parent_folder_id,'') AS parent_folder_id, d.format
 FROM documents d
 LEFT JOIN users u ON d.owner_type='user' AND u.id=d.owner_id
 -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.

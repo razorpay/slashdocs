@@ -479,10 +479,16 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "Single-file HTML",
+                        "description": "The source of the document: single-file HTML, or a file in another format",
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The format of the source, for good: html, markdown, mdx, text, csv, tsv, notebook, or a programming language such as go. The default is the format of the file name, and html for a name of no known format.",
+                        "name": "format",
+                        "in": "formData"
                     },
                     {
                         "type": "string",
@@ -2071,7 +2077,7 @@ const docTemplate = `{
                         "cookieAuth": []
                     }
                 ],
-                "description": "Gives the content of the version. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.",
+                "description": "Gives the source of the version, in the format of the document. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.",
                 "produces": [
                     "text/html"
                 ],
@@ -3108,6 +3114,11 @@ const docTemplate = `{
                 },
                 "current_version_id": {
                     "type": "string"
+                },
+                "format": {
+                    "description": "Format is the language of the source of the document. Lists do not\nset it.",
+                    "type": "string",
+                    "example": "markdown"
                 },
                 "id": {
                     "type": "string"

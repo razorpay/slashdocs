@@ -91,6 +91,7 @@ interface SlashdocsPublicAPI {
   print?: () => void;
   download?: (input: { blob: Blob; filename: string }) => Promise<void>;
   kv?: Record<string, KVFunction>;
+  me?: () => Promise<unknown>;
   github?: {
     getRawContent: GitHubFunction;
     connect: GitHubConnectFunction;
@@ -865,12 +866,21 @@ type Theme = "dark" | "light";
         off(event, handler);
       };
     }
+    // me tells who reads the document: id, name, picture_url and role, or
+    // null for a reader who is not signed in.
+    function me(): Promise<unknown> {
+      return kvRequest("all").then((res) => res.reader ?? null);
+    }
     const kv: Record<string, KVFunction> = {
       get(key: unknown) {
         return kvRequest("get", { key: String(key) }).then((res) => res.value);
       },
       all() {
         return kvRequest("all").then((res) => res.items || {});
+      },
+      // meta tells, for each key, when it changed last and who changed it.
+      meta() {
+        return kvRequest("all").then((res) => res.meta || {});
       },
       set(key: unknown, value: unknown) {
         return kvApplyLocalPatch(kvPatchFromSet(key, value), "set");
@@ -892,6 +902,7 @@ type Theme = "dark" | "light";
     existing.download = requestDownload;
     w.print = requestPrint;
     existing.kv = kv;
+    existing.me = me;
     existing.github = {
       getRawContent: githubRawContent,
       connect: githubConnect,
@@ -915,7 +926,7 @@ type Theme = "dark" | "light";
     const queued = w.__slashdocsKVQueue || [];
     w.__slashdocsKVQueue = [];
     queued.forEach((entry) => {
-      const fn = kv[entry && entry.op];
+      const fn = entry && entry.op === "me" ? me : kv[entry && entry.op];
       if (!fn) {
         entry.reject && entry.reject(new Error("unknown slashdocs KV operation"));
         return;

@@ -11,6 +11,7 @@ import (
 	dbsqlc "github.com/razorpay/slashdocs/api/internal/db/sqlc"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -55,7 +56,7 @@ func hooked(t *testing.T) (*pgrepo.Store, *hookedBlobs, *pgrepo.Store) {
 func TestAPersonTypesWhileAPushWritesItsBlobs(t *testing.T) {
 	ctx := context.Background()
 	pusher, blobs, typist := hooked(t)
-	doc, _, err := typist.CreateDocument(ctx, liveOwner, "Push", "", []byte("<p>one</p><p>two</p>"))
+	doc, _, err := typist.CreateDocument(ctx, liveOwner, "Push", "", render.HTML, []byte("<p>one</p><p>two</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestAPersonTypesWhileAPushWritesItsBlobs(t *testing.T) {
 func TestTheTaskDoesNotSealAVersionThatGotAnOperationDuringItsSearch(t *testing.T) {
 	ctx := context.Background()
 	sealer, blobs, typist := hooked(t)
-	doc, _, err := typist.CreateDocument(ctx, liveOwner, "Idle", "", []byte("<p>one</p>"))
+	doc, _, err := typist.CreateDocument(ctx, liveOwner, "Idle", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestADiscardedSittingSendsTheApprovalStatusBack(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 	store.EnableApprovalEvents("https://docs.example.com")
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Approved", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Approved", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestADiscardedSittingSendsTheApprovalStatusBack(t *testing.T) {
 func TestACommentDuringTheDiscardOfASittingMovesToTheVersionBefore(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestACommentDuringTheDiscardOfASittingMovesToTheVersionBefore(t *testing.T)
 func TestACommentAfterTheDiscardOfItsVersionFindsNoVersion(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestACommentAfterTheDiscardOfItsVersionFindsNoVersion(t *testing.T) {
 func TestAReadDuringSealsIsNotADocumentThatIsGone(t *testing.T) {
 	ctx := context.Background()
 	reader, blobs, writer := hooked(t)
-	doc, _, err := writer.CreateDocument(ctx, liveOwner, "Moves", "", []byte("<p>0</p>"))
+	doc, _, err := writer.CreateDocument(ctx, liveOwner, "Moves", "", render.HTML, []byte("<p>0</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +297,7 @@ func TestAReadDuringSealsIsNotADocumentThatIsGone(t *testing.T) {
 func TestADecisionOfAPersonWhoIsNotAnApproverWritesNoBlob(t *testing.T) {
 	ctx := context.Background()
 	decider, blobs, store := hooked(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Open", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Open", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

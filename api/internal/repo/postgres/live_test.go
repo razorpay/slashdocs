@@ -13,6 +13,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -56,7 +57,7 @@ func TestTwoServersGiveTheSameStates(t *testing.T) {
 	blobs := blob.NewMemory()
 	// The two stores are two servers on one database and one blob store.
 	a, b := pgrepo.NewWithBlob(first.Pool(), blobs), pgrepo.NewWithBlob(first.Pool(), blobs)
-	doc, ver, err := a.CreateDocument(ctx, liveOwner, "Live", "", []byte("<p>one</p>"))
+	doc, ver, err := a.CreateDocument(ctx, liveOwner, "Live", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestTwoServersGiveTheSameStates(t *testing.T) {
 func TestTheTaskSealsAVersionWhenTheTypingStopped(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Done", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Done", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestAChangeOfATagThatAnotherPersonTakesOutGoesWithIt(t *testing.T) {
 	}
 	for _, tc := range cases {
 		for _, order := range [][2]string{{tc.change, tc.gone}, {tc.gone, tc.change}} {
-			doc, _, err := store.CreateDocument(ctx, liveOwner, "Tags", "", []byte(tc.base))
+			doc, _, err := store.CreateDocument(ctx, liveOwner, "Tags", "", render.HTML, []byte(tc.base))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +233,7 @@ func TestAChangeOfATagThatAnotherPersonTakesOutGoesWithIt(t *testing.T) {
 func TestOldOperationsLoseTheirReplacementsAndThenGo(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Old", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Old", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +311,7 @@ func TestOldOperationsLoseTheirReplacementsAndThenGo(t *testing.T) {
 func TestARepeatWhoseFirstAnswerIsGoneSaysThatTheDocumentHasTheOperation(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Repeat", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Repeat", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +360,7 @@ func TestOpenVersionGetsSnapshots(t *testing.T) {
 	first := newStore(t)
 	blobs := blob.NewMemory()
 	store := pgrepo.NewWithBlob(first.Pool(), blobs)
-	doc, ver, err := store.CreateDocument(ctx, liveOwner, "Long", "", []byte("<p></p>"))
+	doc, ver, err := store.CreateDocument(ctx, liveOwner, "Long", "", render.HTML, []byte("<p></p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +414,7 @@ func TestOpenVersionGetsSnapshots(t *testing.T) {
 func TestSearchTextOfAVersionIsWrittenWhenItIsSealed(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Notes", "", []byte("<p>apricot</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Notes", "", render.HTML, []byte("<p>apricot</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

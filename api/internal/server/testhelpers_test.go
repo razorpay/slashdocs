@@ -22,6 +22,7 @@ import (
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/server"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // testPrincipalAuth is a test-only authenticator that trusts the
@@ -98,7 +99,7 @@ func newConfiguredTestEnv(t *testing.T, cfg server.Config, extraOptions ...serve
 	}
 
 	var err error
-	e.doc, e.ver, err = store.CreateDocument(ctx, fixtureOwner, "fixture", "", []byte("<html><body>fixture</body></html>"))
+	e.doc, e.ver, err = store.CreateDocument(ctx, fixtureOwner, "fixture", "", render.HTML, []byte("<html><body>fixture</body></html>"))
 	if err != nil {
 		t.Fatalf("seed document: %v", err)
 	}

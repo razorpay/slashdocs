@@ -154,6 +154,27 @@ func TestLocalRender(t *testing.T) {
 	}
 }
 
+// A Markdown file is a document, which shows as its page. Code is a file.
+func TestLocalMarkdown(t *testing.T) {
+	l := newTestLocal(t)
+	for name, data := range map[string]string{"notes.md": "# Notes\n\nShip **it**.\n", "tool.py": "print(1)\n"} {
+		if err := os.WriteFile(filepath.Join(l.dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok := decodeTest[struct{ URL string }](t, l.do(http.MethodPost, testApp, "/v1/documents/notes.md/versions/abc/render-token", ""))
+	u, err := url.Parse(tok.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := l.do(http.MethodGet, testRender, u.RequestURI(), ""); !strings.Contains(w.Body.String(), "id=&#34;notes&#34;&gt;Notes&lt;/h1&gt;") {
+		t.Fatalf("render = %d %s, want the page of the Markdown", w.Code, w.Body)
+	}
+	if w := l.do(http.MethodGet, testApp, "/_/api/entry/tool.py", ""); w.Code != http.StatusNotFound {
+		t.Errorf("code entry = %d, want 404: code is not a document", w.Code)
+	}
+}
+
 func TestLocalComments(t *testing.T) {
 	l := newTestLocal(t)
 	base := "/v1/documents/" + url.PathEscape("specs/release #2.html") + "/comments"

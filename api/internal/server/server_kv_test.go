@@ -79,10 +79,19 @@ func TestDocumentKVAccessAndImmediatePersistence(t *testing.T) {
 			"X-Test-Principal": principalHeader(principal),
 		})
 		assertStatus(t, rr, http.StatusOK)
-		assertJSON(t, rr.Body.Bytes(), `{
-		  "revision": 1,
-		  "items": { "count": 1, "name": "demo" }
-		}`)
+		assertJSON(t, kvItems(t, rr.Body.Bytes()), `{ "count": 1, "name": "demo" }`)
+		var snapshot repo.DocumentKVSnapshot
+		if err := json.Unmarshal(rr.Body.Bytes(), &snapshot); err != nil {
+			t.Fatalf("bad snapshot JSON: %v", err)
+		}
+		// Each key tells who changed it, and the reader is the caller, with
+		// their role. A script of the document sees no email.
+		if by := snapshot.Meta["count"].UpdatedBy; snapshot.Revision != 1 || by == nil || by.ID != "editor_1" || by.Name != "Editor" {
+			t.Fatalf("snapshot = %s, want revision 1, with count changed by editor_1", rr.Body.String())
+		}
+		if r := snapshot.Reader; r == nil || r.ID != principal.ID || r.Role == "" || strings.Contains(rr.Body.String(), "@example.com") {
+			t.Fatalf("reader = %s, want %s with a role and no email", rr.Body.String(), principal.ID)
+		}
 	}
 
 	viewerWrite := do(t, e.h, http.MethodPatch, "/v1/documents/"+e.doc.ID+"/kv", `{"set":{"count":2}}`, map[string]string{
@@ -106,6 +115,47 @@ func TestDocumentKVAccessAndImmediatePersistence(t *testing.T) {
 	}
 }
 
+// kvItems returns the items of a KV snapshot, as JSON.
+func kvItems(t *testing.T, body []byte) []byte {
+	t.Helper()
+	var snapshot struct {
+		Items json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(body, &snapshot); err != nil {
+		t.Fatalf("bad snapshot JSON: %v: %s", err, body)
+	}
+	return snapshot.Items
+}
+
+func TestDocumentKVLetsEachPersonWriteOnlyTheirOwnKeys(t *testing.T) {
+	e := newTestEnv(t)
+	patch := func(principal auth.Principal, body string) int {
+		return do(t, e.h, http.MethodPatch, "/v1/documents/"+e.doc.ID+"/kv", body, map[string]string{
+			"Content-Type":     "application/json",
+			"X-Test-Principal": principalHeader(principal),
+		}).Code
+	}
+	for _, c := range []struct {
+		principal auth.Principal
+		body      string
+		want      int
+	}{
+		{fixtureCommenter, `{"set":{"by:commenter_1:vote.launch":"Tue"}}`, http.StatusOK},
+		{fixtureCommenter, `{"delete":["by:commenter_1:vote.launch"]}`, http.StatusOK},
+		{fixtureCommenter, `{"set":{"by:editor_1:vote.launch":"Tue"}}`, http.StatusForbidden},
+		{fixtureCommenter, `{"set":{"by:commenter_1x:vote":"Tue"}}`, http.StatusForbidden},
+		{fixtureCommenter, `{"set":{"by:commenter_1:vote":"Tue","status":"done"}}`, http.StatusForbidden},
+		{fixtureViewer, `{"set":{"by:viewer_1:vote.launch":"Tue"}}`, http.StatusForbidden},
+		// A key of a person is theirs alone: an editor cannot vote for them.
+		{fixtureEditor, `{"set":{"by:commenter_1:vote.launch":"Mon"}}`, http.StatusForbidden},
+		{fixtureEditor, `{"set":{"by:editor_1:vote.launch":"Mon","status":"done"}}`, http.StatusOK},
+	} {
+		if got := patch(c.principal, c.body); got != c.want {
+			t.Errorf("%s writes %s: status %d, want %d", c.principal.ID, c.body, got, c.want)
+		}
+	}
+}
+
 func TestDocumentKVScopesKeysByDocument(t *testing.T) {
 	e := newTestEnv(t)
 	firstID, _ := e.createDocument("first", "<html></html>", fixtureOwner)
@@ -123,13 +173,13 @@ func TestDocumentKVScopesKeysByDocument(t *testing.T) {
 		"X-Test-Principal": principalHeader(fixtureOwner),
 	})
 	assertStatus(t, doc1, http.StatusOK)
-	assertJSON(t, doc1.Body.Bytes(), `{"revision":1,"items":{"sharedKey":"one"}}`)
+	assertJSON(t, kvItems(t, doc1.Body.Bytes()), `{"sharedKey":"one"}`)
 
 	doc2 := do(t, e.h, http.MethodGet, "/v1/documents/"+secondID+"/kv", "", map[string]string{
 		"X-Test-Principal": principalHeader(fixtureOwner),
 	})
 	assertStatus(t, doc2, http.StatusOK)
-	assertJSON(t, doc2.Body.Bytes(), `{"revision":1,"items":{"sharedKey":"two"}}`)
+	assertJSON(t, kvItems(t, doc2.Body.Bytes()), `{"sharedKey":"two"}`)
 }
 
 func TestDocumentKVEventStreamReplaysStoredEvents(t *testing.T) {

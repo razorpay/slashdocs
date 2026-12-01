@@ -16,6 +16,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 type testSource struct {
@@ -655,7 +656,7 @@ func TestPostgresListenerDeliversOnlyCommittedNotifications(t *testing.T) {
 func TestPostgresPatchNotifiesOnceAndNoOpDoesNotNotify(t *testing.T) {
 	store, databaseURL := openTestStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "owner_notify", Email: "owner-notify@example.com", Name: "Owner"}
-	document, _, err := store.CreateDocument(context.Background(), owner, "notify", "", []byte("<html></html>"))
+	document, _, err := store.CreateDocument(context.Background(), owner, "notify", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,7 +719,7 @@ func TestPostgresPatchNotifiesOnceAndNoOpDoesNotNotify(t *testing.T) {
 func TestPostgresDeleteNotifiesAndClosesBrokerSubscribers(t *testing.T) {
 	store, databaseURL := openTestStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "owner_delete_notify", Email: "owner-delete-notify@example.com", Name: "Owner"}
-	document, _, err := store.CreateDocument(context.Background(), owner, "delete notify", "", []byte("<html></html>"))
+	document, _, err := store.CreateDocument(context.Background(), owner, "delete notify", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

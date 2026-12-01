@@ -9,6 +9,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func TestApprovalNotifications(t *testing.T) {
@@ -27,7 +28,7 @@ func TestApprovalNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, v, err := store.CreateDocument(ctx, owner, "Launch plan", "", []byte("<p>Plan</p>"))
+	doc, v, err := store.CreateDocument(ctx, owner, "Launch plan", "", render.HTML, []byte("<p>Plan</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // TestPostgresFolderInvariants exercises the folder rules (inheritance,
@@ -35,7 +36,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 	t.Run("additive inheritance", func(t *testing.T) {
 		r := newFolderStore(t)
 		root, _ := r.CreateFolder(ctx, owner, "Root", "")
-		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", []byte("x"))
+		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", render.HTML, []byte("x"))
 		if _, err := r.CreateGrant(ctx, "folder", root.ID, other, repo.RoleViewer, owner); err != nil {
 			t.Fatal(err)
 		}
@@ -53,14 +54,14 @@ func TestPostgresFolderInvariants(t *testing.T) {
 		if _, err := r.CreateGrant(ctx, "folder", root.ID, other, repo.RoleViewer, owner); err != nil {
 			t.Fatal(err)
 		}
-		doc, _, err := r.CreateDocument(ctx, owner, "Doc", root.ID, []byte("x"))
+		doc, _, err := r.CreateDocument(ctx, owner, "Doc", root.ID, render.HTML, []byte("x"))
 		if err != nil || doc.ParentFolderID != root.ID {
 			t.Fatalf("doc=%+v err=%v", doc, err)
 		}
 		if role, err := r.RoleForDocument(ctx, other, doc.ID); err != nil || role != repo.RoleViewer {
 			t.Fatalf("role=%q err=%v", role, err)
 		}
-		if _, _, err := r.CreateDocument(ctx, owner, "Doc", "fld_missing", []byte("x")); !errors.Is(err, repo.ErrNotFound) {
+		if _, _, err := r.CreateDocument(ctx, owner, "Doc", "fld_missing", render.HTML, []byte("x")); !errors.Is(err, repo.ErrNotFound) {
 			t.Fatalf("create in a missing folder: err=%v, want ErrNotFound", err)
 		}
 	})
@@ -68,7 +69,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 		r := newFolderStore(t)
 		root, _ := r.CreateFolder(ctx, owner, "Root", "")
 		child, _ := r.CreateFolder(ctx, owner, "Child", root.ID)
-		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", []byte("x"))
+		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", render.HTML, []byte("x"))
 		if _, err := r.CreateGrant(ctx, "folder", root.ID, other, repo.RoleCommenter, owner); err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +85,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 		r := newFolderStore(t)
 		root, _ := r.CreateFolder(ctx, owner, "Root", "")
 		child, _ := r.CreateFolder(ctx, owner, "Child", root.ID)
-		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", []byte("x"))
+		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", render.HTML, []byte("x"))
 		if _, err := r.CreateGrant(ctx, "folder", root.ID, other, repo.RoleEditor, owner); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +103,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 	t.Run("reduce via ancestor provenance sources", func(t *testing.T) {
 		r := newFolderStore(t)
 		root, _ := r.CreateFolder(ctx, owner, "Root", "")
-		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", []byte("x"))
+		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", render.HTML, []byte("x"))
 		if _, err := r.CreateGrant(ctx, "folder", root.ID, other, repo.RoleViewer, owner); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +127,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 	})
 	t.Run("effective access hydrates canonical owner", func(t *testing.T) {
 		r := newFolderStore(t)
-		doc, _, err := r.CreateDocument(ctx, owner, "Owned doc", "", []byte("x"))
+		doc, _, err := r.CreateDocument(ctx, owner, "Owned doc", "", render.HTML, []byte("x"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +189,7 @@ func TestPostgresFolderInvariants(t *testing.T) {
 	t.Run("pin access validation", func(t *testing.T) {
 		r := newFolderStore(t)
 		root, _ := r.CreateFolder(ctx, owner, "Root", "")
-		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", []byte("x"))
+		doc, _, _ := r.CreateDocument(ctx, owner, "Doc", "", render.HTML, []byte("x"))
 		if _, err := r.MoveDocumentToFolder(ctx, owner, root.ID, doc.ID); err != nil {
 			t.Fatal(err)
 		}

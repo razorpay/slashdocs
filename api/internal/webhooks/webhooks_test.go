@@ -14,6 +14,7 @@ import (
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
 	"github.com/razorpay/slashdocs/api/internal/webhooks"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 var secret = []byte("0123456789abcdef0123456789abcdef")
@@ -78,7 +79,7 @@ func TestApprovalEventsReachTheWebhook(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	doc, v1, err := store.CreateDocument(ctx, owner, "Launch plan", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, owner, "Launch plan", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
