@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,3 +174,17 @@ func TestVersionHonorsOutputFlags(t *testing.T) {
 	}
 }
 
+// failingWriter fails every write, like stdout redirected to /dev/full.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// TestOutputWriteFailureFails covers the /dev/full finding of issue #229: a
+// command whose output cannot be written fails.
+func TestOutputWriteFailureFails(t *testing.T) {
+	for _, args := range [][]string{{"version"}, {"--json", "version"}} {
+		if err := Run(failingWriter{}, args); err == nil {
+			t.Fatalf("%v: err nil, want the write error", args)
+		}
+	}
+}

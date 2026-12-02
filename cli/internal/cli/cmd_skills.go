@@ -38,7 +38,9 @@ func skillsUpdateCmd(g *globals, out io.Writer) *cobra.Command {
 				return err
 			}
 			for _, p := range paths {
-				_, _ = fmt.Fprintln(out, "  "+p)
+				if _, err := fmt.Fprintln(out, "  "+p); err != nil {
+					return err
+				}
 			}
 			return nil
 		},
