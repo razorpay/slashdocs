@@ -348,6 +348,10 @@ func TestMCPDocumentAndFolderToolParity(t *testing.T) {
 		"document_id": docID, "version_id": versionID, "body": "Please check this",
 		"quote": "second version", "prefix": "", "suffix": "",
 	}), "Please check this"))
+	assertMCPToolError(t, callMCPToolHTTP(t, e, token, "create_comment", map[string]any{
+		"document_id": docID, "version_id": versionID, "body": "Missing quote",
+		"quote": "not present anywhere in this document",
+	}), "not found")
 	commentID := requiredMCPString(t, comment, "id")
 	assertMCPToolOK(t, callMCPToolHTTP(t, e, token, "list_comments", map[string]any{
 		"document_id": docID, "status": "open", "version_id": versionID,

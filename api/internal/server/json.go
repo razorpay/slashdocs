@@ -1,8 +1,6 @@
 package server
 
 import (
-	"strings"
-
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 )
@@ -84,8 +82,9 @@ type commentReactionResponse struct {
 }
 
 func commentsJSON(items []repo.Comment, placementVersionID string, placementHTML []byte, viewer auth.Principal) []commentResponse {
-	// Stringify the version body once for all placement checks below.
-	haystack := string(placementHTML)
+	// Extract the rendered body text once for all placement checks below.
+	hasPlacementHTML := len(placementHTML) > 0
+	rendered := extractRenderedText(placementHTML)
 	roots := make([]repo.Comment, 0, len(items))
 	byID := map[string]int{}
 	for _, cm := range items {
@@ -111,24 +110,45 @@ func commentsJSON(items []repo.Comment, placementVersionID string, placementHTML
 	}
 	out := make([]commentResponse, 0, len(roots))
 	for _, cm := range roots {
-		out = append(out, commentJSON(cm, placementVersionID, haystack, viewer))
+		out = append(out, commentJSON(cm, placementVersionID, rendered, hasPlacementHTML, viewer))
 	}
 	return out
 }
 
-// commentPlacement reports whether a comment's selected text still appears in
-// the given version, returning its placement status, a confidence score, and
-// the matched text. placementHTML is the already-stringified version body.
-func commentPlacement(cm repo.Comment, placementVersionID, placementHTML string) (status string, confidence float64, matched string) {
+// commentPlacement reports whether a comment's anchor still appears in the
+// given version's rendered text, returning its placement status, a confidence
+// score, and the matched text.
+func commentPlacement(cm repo.Comment, rendered renderedDocumentText, hasPlacementHTML bool) (status string, confidence float64, matched string) {
 	status = placementAttached
 	confidence = 1.0
 	matched = cm.SelectedText
-	if placementVersionID != cm.VersionID && len(placementHTML) > 0 && !strings.Contains(placementHTML, cm.SelectedText) {
-		status = placementOrphaned
-		confidence = 0
-		matched = ""
+	if !hasPlacementHTML {
+		return
 	}
-	return
+	quote := cm.Anchor.Quote
+	if quote == "" {
+		quote = cm.SelectedText
+	}
+	if quote == "" {
+		return
+	}
+	occurrences := findQuoteOccurrences(rendered.text, quote)
+	if len(occurrences) == 0 {
+		return placementOrphaned, 0, ""
+	}
+	if len(occurrences) == 1 {
+		return placementAttached, 1.0, quote
+	}
+	candidates := occurrences
+	if cm.Anchor.Prefix != "" || cm.Anchor.Suffix != "" {
+		if filtered := filterOccurrencesByContext(rendered.text, quote, cm.Anchor.Prefix, cm.Anchor.Suffix, candidates); len(filtered) == 1 {
+			return placementAttached, 1.0, quote
+		}
+	}
+	if byOffset := filterOccurrencesByOffsets(rendered, quote, cm.Anchor.StartOffset, cm.Anchor.EndOffset, candidates); len(byOffset) == 1 {
+		return placementAttached, 1.0, quote
+	}
+	return placementAttached, 0.5, quote
 }
 
 func userJSON(p auth.Principal) userResponse {
@@ -139,13 +159,13 @@ func principalJSON(p auth.Principal) principalResponse {
 	return principalResponse{Type: p.Type, ID: p.ID, Email: p.Email, Name: p.Name, PictureURL: p.PictureURL}
 }
 
-func commentJSON(cm repo.Comment, placementVersionID, placementHTML string, viewer auth.Principal) commentResponse {
+func commentJSON(cm repo.Comment, placementVersionID string, rendered renderedDocumentText, hasPlacementHTML bool, viewer auth.Principal) commentResponse {
 	out := commentBaseJSON(cm, viewer)
 	if cm.ParentCommentID == "" {
 		if placementVersionID == "" {
 			placementVersionID = cm.VersionID
 		}
-		status, confidence, matched := commentPlacement(cm, placementVersionID, placementHTML)
+		status, confidence, matched := commentPlacement(cm, rendered, hasPlacementHTML)
 		out.CurrentPlacement = &commentPlacementResponse{
 			VersionID:   placementVersionID,
 			Status:      status,

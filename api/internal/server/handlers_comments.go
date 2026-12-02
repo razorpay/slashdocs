@@ -98,6 +98,29 @@ func (h handlers) createComment(c *gin.Context) {
 		badRequest(c, "invalid comment")
 		return
 	}
+	v, err := h.deps.repository.GetVersion(c.Request.Context(), in.VersionID)
+	if errors.Is(err, repo.ErrNotFound) || (err == nil && v.DocumentID != c.Param("id")) {
+		notFound(c)
+		return
+	}
+	if err != nil {
+		internalErr(c, err)
+		return
+	}
+	versionHTML, err := h.deps.repository.GetVersionHTML(c.Request.Context(), in.VersionID)
+	if errors.Is(err, repo.ErrNotFound) {
+		notFound(c)
+		return
+	}
+	if err != nil {
+		internalErr(c, err)
+		return
+	}
+	rendered := extractRenderedText(versionHTML)
+	if code, msg, details := validateAnchorForCreate(rendered, in.Anchor); code != "" {
+		c.JSON(http.StatusBadRequest, errorResponse(code, msg, details))
+		return
+	}
 	cm, err := h.deps.repository.CreateComment(c.Request.Context(), c.Param("id"), in.VersionID, in.Body, in.Anchor, *p, commentMentions(in.Mentions))
 	if err != nil {
 		commentWriteError(c, err)
@@ -105,7 +128,7 @@ func (h handlers) createComment(c *gin.Context) {
 	}
 	incComment("created", cm.Status, actorType(c))
 	h.announce(c, repo.DocumentEventComments)
-	c.JSON(http.StatusCreated, commentJSON(cm, cm.VersionID, "", *p))
+	c.JSON(http.StatusCreated, commentJSON(cm, cm.VersionID, rendered, true, *p))
 }
 
 // ListComments godoc
@@ -186,7 +209,7 @@ func (h handlers) createCommentReply(c *gin.Context) {
 	}
 	incComment("created", cm.Status, actorType(c))
 	h.announce(c, repo.DocumentEventComments)
-	c.JSON(http.StatusCreated, commentJSON(cm, "", "", *current(c)))
+	c.JSON(http.StatusCreated, commentJSON(cm, "", renderedDocumentText{}, false, *current(c)))
 }
 
 // PatchComment godoc
@@ -239,7 +262,7 @@ func (h handlers) patchComment(c *gin.Context) {
 	}
 	incComment(event, cm.Status, actorType(c))
 	h.announce(c, repo.DocumentEventComments)
-	c.JSON(http.StatusOK, commentJSON(cm, cm.VersionID, "", *current(c)))
+	c.JSON(http.StatusOK, commentJSON(cm, cm.VersionID, renderedDocumentText{}, false, *current(c)))
 }
 
 func normalizePatchCommentRequest(in *patchCommentRequest) string {

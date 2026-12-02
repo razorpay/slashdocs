@@ -238,3 +238,47 @@ func TestPatchCommentRejectsInvalidStatus(t *testing.T) {
 
 	assertStatus(t, rr, http.StatusBadRequest)
 }
+
+func TestCreateCommentValidatesAnchorAgainstVersionHTML(t *testing.T) {
+	e := newTestEnv(t)
+	docID, verID := e.createDocument("Anchors", `<h1>Anchors</h1><p>Plan A: TBD</p><p>Plan B: TBD</p><p>Plan C: done</p>`, fixtureOwner)
+
+	// Missing quote is rejected with 400 anchor_not_found.
+	rr := do(t, e.h, http.MethodPost, "/v1/documents/"+docID+"/comments", fmt.Sprintf(`{
+	  "version_id": %q,
+	  "body": "missing quote",
+	  "anchor": { "quote": "this text is not in the document" }
+	}`, verID), map[string]string{
+		"Content-Type":     "application/json",
+		"X-Test-Principal": principalHeader(fixtureOwner),
+	})
+	assertStatus(t, rr, http.StatusBadRequest)
+	if got := jsonField(t, rr.Body.Bytes(), "error.code"); got != "anchor_not_found" {
+		t.Fatalf("got error.code %q, want anchor_not_found", got)
+	}
+
+	// Ambiguous quote without context is rejected with 400 anchor_ambiguous.
+	rr = do(t, e.h, http.MethodPost, "/v1/documents/"+docID+"/comments", fmt.Sprintf(`{
+	  "version_id": %q,
+	  "body": "ambiguous quote",
+	  "anchor": { "quote": "TBD" }
+	}`, verID), map[string]string{
+		"Content-Type":     "application/json",
+		"X-Test-Principal": principalHeader(fixtureOwner),
+	})
+	assertStatus(t, rr, http.StatusBadRequest)
+	if got := jsonField(t, rr.Body.Bytes(), "error.code"); got != "anchor_ambiguous" {
+		t.Fatalf("got error.code %q, want anchor_ambiguous", got)
+	}
+
+	// Ambiguous quote disambiguated with prefix succeeds.
+	rr = do(t, e.h, http.MethodPost, "/v1/documents/"+docID+"/comments", fmt.Sprintf(`{
+	  "version_id": %q,
+	  "body": "disambiguated quote",
+	  "anchor": { "quote": "TBD", "prefix": "Plan B: " }
+	}`, verID), map[string]string{
+		"Content-Type":     "application/json",
+		"X-Test-Principal": principalHeader(fixtureOwner),
+	})
+	assertStatus(t, rr, http.StatusCreated)
+}
