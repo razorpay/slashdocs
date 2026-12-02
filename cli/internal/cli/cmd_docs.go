@@ -855,7 +855,7 @@ another part of it since you read it.`,
 // applies to the pairs. Each edit in the file says for itself.
 func editArgs(olds, news []string, all bool, file string) ([]textedit.Edit, error) {
 	if len(olds) != len(news) {
-		return nil, fmt.Errorf("pass one --new for each --old (got %d --old and %d --new)", len(olds), len(news))
+		return nil, usageError{fmt.Errorf("pass one --new for each --old (got %d --old and %d --new)", len(olds), len(news))}
 	}
 	edits := make([]textedit.Edit, 0, len(olds))
 	for i := range olds {
@@ -873,7 +873,7 @@ func editArgs(olds, news []string, all bool, file string) ([]textedit.Edit, erro
 		edits = append(edits, fromFile...)
 	}
 	if len(edits) == 0 {
-		return nil, errors.New("nothing to edit; pass --old and --new, or --edits")
+		return nil, usageError{errors.New("nothing to edit; pass --old and --new, or --edits")}
 	}
 	return edits, nil
 }
