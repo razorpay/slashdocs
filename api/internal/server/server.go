@@ -20,6 +20,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/kvevents"
 	"github.com/razorpay/slashdocs/api/internal/notifications"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/api/internal/safety"
 	"github.com/razorpay/slashdocs/api/internal/webhooks"
 )
 
@@ -108,6 +109,9 @@ type dependencies struct {
 	// frontendBuild names the build of frontend. The pages of another build
 	// load again.
 	frontendBuild string
+	// safety asks whether a write describes a security incident or holds a
+	// secret. It is nil when the check is off.
+	safety *safety.Checker
 }
 
 // Option configures the Server.
