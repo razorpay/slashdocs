@@ -123,20 +123,9 @@ func (h handlers) createDocument(c *gin.Context) {
 	h.logSafety(c, verdict, d.ID, d.CurrentVersionID)
 	incDocument("created", actorType(c))
 	incVersion("created_initial", actorType(c))
-	var granted *defaultGrant
-	if permission != repo.RoleNone {
-		g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", d.ID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *p)
-		if err != nil {
-			// Rare storage fault. The document already exists at this point;
-			// erroring beats returning a document that is silently less shared
-			// than the effective default promised. Name the orphan so an
-			// operator can find it and a retrying client's duplicate is
-			// explainable.
-			internalErr(c, fmt.Errorf("default grant for created document %s: %w", d.ID, err))
-			return
-		}
-		incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
-		granted = &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}
+	granted, ok := h.createDefaultGrant(c, d.ID, permission)
+	if !ok {
+		return
 	}
 	warning := h.folderDocumentWarning(c, folderID, d.Owner)
 	c.JSON(http.StatusCreated, createDocumentResponse{
@@ -147,6 +136,26 @@ func (h handlers) createDocument(c *gin.Context) {
 		DefaultGrant:      granted,
 		SecurityNotice:    createNotice(verdict, warning != nil),
 	})
+}
+
+// createDefaultGrant gives anyone permission on the new document. It returns
+// nil when permission is RoleNone, and false after it answered an error.
+func (h handlers) createDefaultGrant(c *gin.Context, docID string, permission repo.Role) (*defaultGrant, bool) {
+	if permission == repo.RoleNone {
+		return nil, true
+	}
+	g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", docID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *current(c))
+	if err != nil {
+		// Rare storage fault. The document already exists at this point;
+		// erroring beats returning a document that is silently less shared
+		// than the effective default promised. Name the orphan so an
+		// operator can find it and a retrying client's duplicate is
+		// explainable.
+		internalErr(c, fmt.Errorf("default grant for created document %s: %w", docID, err))
+		return nil, false
+	}
+	incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
+	return &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}, true
 }
 
 func createDocumentErr(c *gin.Context, err error) {
