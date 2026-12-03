@@ -14,6 +14,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/safety"
 	"github.com/razorpay/slashdocs/api/internal/server"
 	"github.com/razorpay/slashdocs/api/internal/systemone"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // awsKey is built from parts, so that this file does not look like it holds
@@ -172,7 +173,7 @@ func TestVersionUploadChecks(t *testing.T) {
 	e := sharingEnv(t, keywordModel(t))
 	// The store takes the document as it is: the owner kept the secrets.
 	kept := "<p>" + awsKey + "</p><p>The password is hunter2.</p>"
-	d, v, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Doc", "", []byte(kept))
+	d, v, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Doc", "", render.HTML, []byte(kept))
 	if err != nil {
 		t.Fatal(err)
 	}
