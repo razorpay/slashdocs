@@ -341,6 +341,9 @@ func renderCreatedDocument(out io.Writer, g *globals, cl *Client, title, request
 	if notice := securityNotice(payload); notice != "" {
 		msg += "\nWarning: " + notice
 	}
+	if payload["search_truncated"] == true {
+		msg += "\n" + searchTruncatedWarning
+	}
 	if err := confirm(out, g, msg); err != nil {
 		return err
 	}

@@ -3900,6 +3900,10 @@ const docTemplate = `{
                 "permission_warning": {
                     "$ref": "#/definitions/server.permissionWarning"
                 },
+                "search_truncated": {
+                    "description": "SearchTruncated reports that the version's search text was cut at the\nlimit, so words after the cut are not searchable.",
+                    "type": "boolean"
+                },
                 "security_notice": {
                     "$ref": "#/definitions/server.securityNotice"
                 }
@@ -3970,6 +3974,10 @@ const docTemplate = `{
                 },
                 "rebased": {
                     "description": "Rebased is set when the document changed after the base of the upload,\nso the new version also holds the changes of other writers, and is\nnot the uploaded file.",
+                    "type": "boolean"
+                },
+                "search_truncated": {
+                    "description": "SearchTruncated reports that the version's search text was cut at the\nlimit, so words after the cut are not searchable.",
                     "type": "boolean"
                 },
                 "security_notice": {

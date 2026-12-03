@@ -54,6 +54,36 @@ func TestUploadWithoutASummaryNamesItsFirstChange(t *testing.T) {
 	}
 }
 
+// TestCreateVersionReportsSearchTruncation locks in that a push whose search
+// text the limit cuts says so, and that a short push does not.
+func TestCreateVersionReportsSearchTruncation(t *testing.T) {
+	e := newTestEnv(t)
+	docID, verID := e.createDocument("Long", "<html><body><p>short</p></body></html>", fixtureOwner)
+	push := func(html string) map[string]any {
+		t.Helper()
+		body, contentType := multipartBody(t, map[string]string{"base_version_id": verID}, "file", "doc.html", html)
+		rr := doRaw(t, e.h, http.MethodPost, "/v1/documents/"+docID+"/versions", body, map[string]string{
+			"Content-Type":     contentType,
+			"X-Test-Principal": principalHeader(fixtureOwner),
+		})
+		assertStatus(t, rr, http.StatusCreated)
+		var out map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatalf("bad version response: %v", err)
+		}
+		if id, ok := out["id"].(string); ok {
+			verID = id // the next push must be based on the version we just made
+		}
+		return out
+	}
+	if got := push("<html><body><p>still short</p></body></html>"); got["search_truncated"] != nil {
+		t.Fatalf("short push reported search_truncated: %v", got)
+	}
+	if got := push(longHTML()); got["search_truncated"] != true {
+		t.Fatalf("long push did not report search_truncated: %v", got)
+	}
+}
+
 func TestVersionConflict(t *testing.T) {
 	e := newTestEnv(t)
 	body, contentType := multipartBody(t, map[string]string{
