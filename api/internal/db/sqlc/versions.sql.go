@@ -163,7 +163,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
        v.created_by_type, v.created_by_id, v.created_at,
-       d.seq AS document_seq, true::bool AS current
+       d.seq AS document_seq, true::bool AS current, d.format
 FROM documents d
 JOIN versions v ON v.id = d.current_version_id
 LEFT JOIN versions p ON p.id = v.parent_version_id
@@ -187,6 +187,7 @@ type GetLiveDocumentRow struct {
 	CreatedAt       pgtype.Timestamptz
 	DocumentSeq     int64
 	Current         bool
+	Format          string
 }
 
 // The current version of a document, as GetLiveVersion gives it, with no
@@ -212,6 +213,7 @@ func (q *Queries) GetLiveDocument(ctx context.Context, id string) (GetLiveDocume
 		&i.CreatedAt,
 		&i.DocumentSeq,
 		&i.Current,
+		&i.Format,
 	)
 	return i, err
 }
@@ -224,7 +226,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
        v.created_by_type, v.created_by_id, v.created_at,
-       d.seq AS document_seq, (d.current_version_id IS NOT DISTINCT FROM v.id)::bool AS current
+       d.seq AS document_seq, (d.current_version_id IS NOT DISTINCT FROM v.id)::bool AS current, d.format
 FROM versions v
 JOIN documents d ON d.id = v.document_id
 LEFT JOIN versions p ON p.id = v.parent_version_id
@@ -248,6 +250,7 @@ type GetLiveVersionRow struct {
 	CreatedAt       pgtype.Timestamptz
 	DocumentSeq     int64
 	Current         bool
+	Format          string
 }
 
 // A version with where its content is, and the seq of the live document.
@@ -275,6 +278,7 @@ func (q *Queries) GetLiveVersion(ctx context.Context, id string) (GetLiveVersion
 		&i.CreatedAt,
 		&i.DocumentSeq,
 		&i.Current,
+		&i.Format,
 	)
 	return i, err
 }
@@ -689,7 +693,7 @@ func (q *Queries) ListOperations(ctx context.Context, arg ListOperationsParams) 
 }
 
 const listUnindexedVersions = `-- name: ListUnindexedVersions :many
-SELECT v.id, v.html_blob_key
+SELECT v.id, v.html_blob_key, d.format
 FROM versions v
 JOIN documents d ON d.current_version_id = v.id
 WHERE v.search_text IS NULL AND v.sealed_at IS NOT NULL AND v.id <> ALL(COALESCE($1::text[], '{}'))
@@ -707,6 +711,7 @@ type ListUnindexedVersionsParams struct {
 type ListUnindexedVersionsRow struct {
 	ID          string
 	HtmlBlobKey string
+	Format      string
 }
 
 // Locks the rows, so that servers that index at the same time skip each
@@ -723,7 +728,7 @@ func (q *Queries) ListUnindexedVersions(ctx context.Context, arg ListUnindexedVe
 	var items []ListUnindexedVersionsRow
 	for rows.Next() {
 		var i ListUnindexedVersionsRow
-		if err := rows.Scan(&i.ID, &i.HtmlBlobKey); err != nil {
+		if err := rows.Scan(&i.ID, &i.HtmlBlobKey, &i.Format); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

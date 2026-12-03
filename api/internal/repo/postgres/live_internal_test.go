@@ -14,6 +14,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -30,7 +31,7 @@ func TestAStateFromRowsThatDoNotAgreeIsNotCached(t *testing.T) {
 	}
 	t.Cleanup(store.Close)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "usr_rows", Email: "rows@example.com", Name: "Owner"}
-	doc, _, err := store.CreateDocument(ctx, owner, "Rows", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, owner, "Rows", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

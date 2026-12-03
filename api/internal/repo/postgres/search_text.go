@@ -14,6 +14,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	dbsqlc "github.com/razorpay/slashdocs/api/internal/db/sqlc"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // maxSearchTextBytes keeps a version's tsvector below the PostgreSQL limit of
@@ -183,7 +184,7 @@ func (s *Store) indexVersionBatch(ctx context.Context, skipped []string) (indexe
 			failed = append(failed, v.ID)
 			continue
 		}
-		if err := q.SetVersionSearchText(ctx, dbsqlc.SetVersionSearchTextParams{ID: v.ID, SearchText: searchText(doc)}); err != nil {
+		if err := q.SetVersionSearchText(ctx, dbsqlc.SetVersionSearchTextParams{ID: v.ID, SearchText: searchText(render.Format(v.Format).Page(doc))}); err != nil {
 			return 0, nil, err
 		}
 		indexed++

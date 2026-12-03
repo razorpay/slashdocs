@@ -11,6 +11,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 type mentionFixture struct {
@@ -27,7 +28,7 @@ func newMentionFixture(t *testing.T) *mentionFixture {
 	ctx := context.Background()
 	store := newStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "usr_mention_owner", Email: "mention-owner@example.com", Name: "Mention Owner"}
-	doc, ver, err := store.CreateDocument(ctx, owner, "Mention test", "", []byte("<html>mentions</html>"))
+	doc, ver, err := store.CreateDocument(ctx, owner, "Mention test", "", render.HTML, []byte("<html>mentions</html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

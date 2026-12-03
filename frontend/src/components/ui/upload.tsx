@@ -10,10 +10,16 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// The files that slashdocs takes: HTML, and the formats that it shows as a
+// page. The server knows each format by its extension.
+const ACCEPT =
+  ".html,.htm,.md,.markdown,.mdx,.csv,.tsv,.ipynb,.txt,.log,.json,.yaml,.yml,.toml,.sql,.sh,.py,.go,.js,.jsx,.ts,.tsx,.java,.kt,.rb,.rs,.c,.cpp,.h,.cs,.php,.swift";
+
 // A file picker that looks like one: a real button, and the chosen file's name
 // next to it. The native <input type="file"> stays in the DOM (visually hidden)
 // so the browser's own picker and Playwright's setInputFiles keep working.
-export function HtmlFileInput({
+
+export function DocumentFileInput({
   file,
   onFile,
   className,
@@ -33,7 +39,7 @@ export function HtmlFileInput({
       <input
         ref={input}
         type="file"
-        accept=".html,text/html"
+        accept={ACCEPT}
         tabIndex={-1}
         className="sr-only"
         onChange={(e) => {
@@ -51,7 +57,7 @@ export function HtmlFileInput({
         onClick={() => input.current?.click()}
       >
         <FileCode2 className="h-3.5 w-3.5" />
-        {file ? "Change file" : "Choose HTML file"}
+        {file ? "Change file" : "Choose file"}
       </Button>
       {file ? (
         <>
@@ -74,7 +80,7 @@ export function HtmlFileInput({
         </>
       ) : (
         <span className="text-sm text-[var(--color-fg-muted)]">
-          No file chosen. Only .html files are accepted.
+          HTML, Markdown, MDX, CSV, notebooks or code
         </span>
       )}
     </div>

@@ -115,6 +115,7 @@ export function RenderFrame({
     liveLoads,
     latest,
     live,
+    html,
     event,
     madeBy,
     holdUpdate,
@@ -339,6 +340,7 @@ export function RenderFrame({
     event,
     // The frame that stays while the next token loads follows nothing.
     live: live && ready && !token.isPlaceholderData,
+    html,
     editing,
     onPage,
     loads: liveLoads,

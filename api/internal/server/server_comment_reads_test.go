@@ -8,6 +8,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func readPath(docID, threadID string) string {
@@ -97,7 +98,7 @@ func TestCommentThreadUnreadRule(t *testing.T) {
 func TestMarkCommentThreadReadAccess(t *testing.T) {
 	e := newTestEnv(t)
 	r := reply(t, e, fixtureEditor)
-	other, otherVer, err := e.store.CreateDocument(context.Background(), fixtureOwner, "other", "", []byte("<html><body>other</body></html>"))
+	other, otherVer, err := e.store.CreateDocument(context.Background(), fixtureOwner, "other", "", render.HTML, []byte("<html><body>other</body></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
