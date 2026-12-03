@@ -306,10 +306,13 @@ func isLocalhostName(host string) bool {
 	return strings.HasSuffix(strings.ToLower(host), ".localhost")
 }
 
+// readFileArg reads the file p, or stdin for "-", and gives its name. Stdin
+// has no extension: the --format flag, or the format of the document, says
+// what it is.
 func readFileArg(p string) ([]byte, string, error) {
 	if p == "-" {
 		b, err := io.ReadAll(os.Stdin)
-		return b, "stdin.html", err
+		return b, "stdin", err
 	}
 	//nolint:gosec // G304: p is the explicit document path supplied by the CLI user.
 	b, err := os.ReadFile(p)

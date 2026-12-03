@@ -145,6 +145,7 @@ type Document struct {
 	ParentFolderID   pgtype.Text
 	SearchVector     interface{}
 	Seq              int64
+	Format           string
 }
 
 type DocumentAccessNotificationOutbox struct {

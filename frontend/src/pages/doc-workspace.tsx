@@ -116,6 +116,7 @@ export function DocWorkspace({
   showsLatest = true,
   latest,
   live = true,
+  html = true,
   event,
   typists = NO_TYPISTS,
   madeBy = NO_AUTHORS,
@@ -155,6 +156,8 @@ export function DocWorkspace({
   // an event stream has no newer state to follow.
   latest?: DocContextValue["latest"];
   live?: boolean;
+  // The source is HTML, and the frame takes its changes in place.
+  html?: boolean;
   event?: DocContextValue["event"];
   typists?: DocContextValue["typists"];
   madeBy?: DocContextValue["madeBy"];
@@ -213,11 +216,11 @@ export function DocWorkspace({
   }, []);
   const setEditing = useCallback(
     async (on: boolean) => {
-      const can = on ? canEdit : (await liveText.current?.settle()) !== false;
+      const can = on ? canEdit && html : (await liveText.current?.settle()) !== false;
       if (can) onEditingChange(on);
       return can;
     },
-    [canEdit, onEditingChange],
+    [canEdit, html, onEditingChange],
   );
   const retrySave = useCallback(() => void liveText.current?.settle(), []);
   const showUpdate = useCallback(() => void liveText.current?.showUpdate(), []);
@@ -496,14 +499,14 @@ export function DocWorkspace({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "?" && !isChordBlocked(event.target)) setShortcutsOpen(true);
-      if (canEdit && !editing && plainKey(event, "e")) {
+      if (canEdit && html && !editing && plainKey(event, "e")) {
         event.preventDefault();
         void setEditing(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canEdit, editing, setEditing]);
+  }, [canEdit, html, editing, setEditing]);
   const onBareEscape = useCallback(() => {
     if (fullscreen) exitFullscreen();
     else if (listOpen) setListOpen(false);
@@ -587,6 +590,7 @@ export function DocWorkspace({
       liveLoads,
       latest,
       live,
+      html,
       event,
       typists,
       madeBy,
@@ -648,6 +652,7 @@ export function DocWorkspace({
       liveLoads,
       latest,
       live,
+      html,
       event,
       typists,
       madeBy,

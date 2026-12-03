@@ -14,6 +14,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // createDocumentResponse is the payload of POST /v1/documents.
@@ -45,7 +46,8 @@ type defaultGrantPrincipal struct {
 // @Accept multipart/form-data
 // @Produce json
 // @Param title formData string true "Document title"
-// @Param file formData file true "Single-file HTML"
+// @Param file formData file true "The source of the document: single-file HTML, or a file in another format"
+// @Param format formData string false "The format of the source, for good: html, markdown, mdx, text, csv, tsv, notebook, or a programming language such as go. The default is the format of the file name, and html for a name of no known format."
 // @Param folder_id formData string false "The folder for the document. The caller needs editor on it. The default is the root."
 // @Param default_permission formData string false "Default sharing applied at create: viewer, commenter, editor or private. Overrides the server-wide default."
 // @Success 201 {object} createDocumentResponse
@@ -63,6 +65,11 @@ func (h handlers) createDocument(c *gin.Context) {
 	}
 	if !utf8.Valid(html) {
 		badRequest(c, errHTMLNotUTF8)
+		return
+	}
+	format, ok := uploadFormat(c)
+	if !ok {
+		badRequest(c, "format must be html, markdown, mdx, text, csv, tsv, notebook, or a programming language")
 		return
 	}
 	title := c.PostForm("title")
@@ -87,7 +94,7 @@ func (h handlers) createDocument(c *gin.Context) {
 		return
 	}
 	observeHTML("document_create", len(html))
-	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, html)
+	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html)
 	if err != nil {
 		createDocumentErr(c, err)
 		return
@@ -354,4 +361,18 @@ func (h handlers) deleteDocument(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// uploadFormat returns the format of the source of an upload: the format
+// field, or else the format of the name of the file.
+func uploadFormat(c *gin.Context) (render.Format, bool) {
+	if name := c.PostForm("format"); name != "" {
+		return render.ParseFormat(name)
+	}
+	file, err := c.FormFile("file")
+	if err != nil {
+		return render.HTML, true
+	}
+	format, _ := render.FormatOfFile(file.Filename)
+	return format, true
 }

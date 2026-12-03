@@ -179,7 +179,7 @@ func writeLocalError(w http.ResponseWriter, err error) {
 
 func isLocalDoc(docs fs.FS, p string) bool {
 	st, err := fs.Stat(docs, first(p, "."))
-	return err == nil && st.Mode().IsRegular() && isHTML(p) && !isHidden(p)
+	return err == nil && st.Mode().IsRegular() && isDocument(p) && !isHidden(p)
 }
 
 // isHidden reports whether a name in the path starts with a dot. Hidden

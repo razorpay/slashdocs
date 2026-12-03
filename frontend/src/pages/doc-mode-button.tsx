@@ -23,12 +23,28 @@ const RESIZE = { layout: { type: "spring", duration: 0.2, bounce: 0 } } as const
 // server cannot get now go on by themselves. Edit mode stays only when a
 // change cannot save. It is one button, so that the focus stays on it as
 // the mode changes: its width springs to the new label, and the new label
-// fades in. It shows once the document takes edits.
+// fades in. It shows once the document takes edits. On a page that the
+// server makes from a source, it says why the page takes no typing.
 export function ModeButton() {
-  const { canEdit, editing, setEditing, frameReady } = useDoc();
+  const { canEdit, html, editing, setEditing, frameReady } = useDoc();
   // Done waits while the edits on screen go to the server.
   const [leaving, setLeaving] = useState(false);
   if (!canEdit) return null;
+  // A page that the server makes from a file changes with a new file. A
+  // touch screen shows no tooltip, so it shows no button either.
+  if (!html)
+    return (
+      <Tooltip label="To change this page, choose Replace with a file in the menu, or ask your agent.">
+        <button
+          type="button"
+          aria-label="Edit"
+          aria-disabled="true"
+          className="flex size-8 shrink-0 cursor-default items-center justify-center rounded-md text-[var(--color-fg-muted)] opacity-50 touch:hidden"
+        >
+          <TextCursor className="size-4" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
   // A second press while the edits go does nothing. The button stays
   // enabled, so that it keeps the focus.
   const leave = async () => {

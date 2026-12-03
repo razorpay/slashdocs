@@ -124,6 +124,9 @@ export function useLiveText(options: {
   event?: DocumentEvent;
   // The frame is ready and follows the live document. A preview does not.
   live: boolean;
+  // The source is HTML, which the frame can change in place. The frame
+  // loads any other source again.
+  html: boolean;
   // Edit mode: the reader can type in the frame.
   editing: boolean;
   // The page of the document is there. It stays when the frame mounts
@@ -542,12 +545,9 @@ export function useLiveText(options: {
           );
           if (before?.source === target) return shows(target, before.regions);
 
-          const wanted = patchBetween(
-            base.tree,
-            target,
-            marks,
-            before?.source ?? at.shown.source,
-          );
+          const wanted = opts.current.html
+            ? patchBetween(base.tree, target, marks, before?.source ?? at.shown.source)
+            : { reload: "the server makes the page of the source" };
           // A load of the frame is never a small change for the reader.
           if ("reload" in wanted) return ask ? "held" : "failed";
           // The frame already shows the patches of the text that it holds.

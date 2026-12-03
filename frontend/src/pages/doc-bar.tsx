@@ -412,7 +412,7 @@ export function DocBar({
               )
             }
           >
-            <ExternalLink className="size-4" /> Open raw HTML
+            <ExternalLink className="size-4" /> Open raw file
           </DropdownItem>
           <DropdownItem onSelect={() => void exportPDF()}>
             <FileDown className="size-4" /> Export as PDF
@@ -428,14 +428,9 @@ export function DocBar({
             </DropdownItem>
           ) : null}
           {canManage ? (
-            <>
-              <DropdownItem onSelect={() => (renameOnClose.current = true)}>
-                <Pencil className="size-4" /> Rename
-              </DropdownItem>
-              {canChangeContent ? (
-                <UploadVersionMenuItem onSelect={openUpload} />
-              ) : null}
-            </>
+            <DropdownItem onSelect={() => (renameOnClose.current = true)}>
+              <Pencil className="size-4" /> Rename
+            </DropdownItem>
           ) : canEdit ? (
             // An editor sees why they cannot rename, instead of no Rename.
             <DropdownItem disabled>
@@ -446,6 +441,9 @@ export function DocBar({
               </span>
             </DropdownItem>
           ) : null}
+          {/* An editor changes a page that is made from a file by replacing
+              the file, as the server lets them. */}
+          {canChangeContent ? <UploadVersionMenuItem onSelect={openUpload} /> : null}
           {canMove ? (
             <DropdownItem onSelect={() => setMoveOpen(true)}>
               <FolderInput className="size-4" /> Move to folder

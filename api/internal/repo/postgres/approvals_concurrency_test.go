@@ -8,6 +8,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // TestPostgresDecisionWaitsForAConcurrentPush queues a version push and then a
@@ -19,7 +20,7 @@ func TestPostgresDecisionWaitsForAConcurrentPush(t *testing.T) {
 	store := newStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "usr_race_owner", Email: "race-owner@example.com"}
 	approver := auth.Principal{Type: auth.PrincipalUser, ID: "usr_race_approver", Email: "race-approver@example.com"}
-	doc, ver, err := store.CreateDocument(ctx, owner, "Race", "", []byte("<html>v1</html>"))
+	doc, ver, err := store.CreateDocument(ctx, owner, "Race", "", render.HTML, []byte("<html>v1</html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestPostgresApproverWhoEditsStaysAnApprover(t *testing.T) {
 	store := newStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "usr_author_owner", Email: "author-owner@example.com"}
 	editor := auth.Principal{Type: auth.PrincipalUser, ID: "usr_author_editor", Email: "author-editor@example.com"}
-	doc, ver, err := store.CreateDocument(ctx, owner, "Author", "", []byte("<html>v1</html>"))
+	doc, ver, err := store.CreateDocument(ctx, owner, "Author", "", render.HTML, []byte("<html>v1</html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestPostgresConcurrentDecisionsTakeTurns(t *testing.T) {
 		{Type: auth.PrincipalUser, ID: "usr_turns_a", Email: "turns-a@example.com"},
 		{Type: auth.PrincipalUser, ID: "usr_turns_b", Email: "turns-b@example.com"},
 	}
-	doc, ver, err := store.CreateDocument(ctx, owner, "Turns", "", []byte("<html>v1</html>"))
+	doc, ver, err := store.CreateDocument(ctx, owner, "Turns", "", render.HTML, []byte("<html>v1</html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

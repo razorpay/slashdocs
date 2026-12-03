@@ -15,6 +15,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -372,7 +373,7 @@ func TestUploadsMustBeValidUTF8(t *testing.T) {
 
 	// A document from before this rule takes no operation, and a push
 	// makes it valid.
-	old, ver, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Old", "", []byte("<p>Caf\xe9</p>"))
+	old, ver, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Old", "", render.HTML, []byte("<p>Caf\xe9</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

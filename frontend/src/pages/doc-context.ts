@@ -188,6 +188,9 @@ export type DocContextValue = {
   // follows it in place while live is set: a preview stays as it is.
   latest?: number;
   live: boolean;
+  // The source is HTML. The frame shows a change of another source by a
+  // load, because the server makes its page.
+  html: boolean;
   // The last event of the document, which can hold a small operation.
   event?: DocumentEvent;
   // The other people who typed in the document a short time ago (see

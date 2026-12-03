@@ -472,14 +472,21 @@ type handlers struct{ deps dependencies }
 const principalContextKey = "principal"
 
 func (h handlers) needDocRole(c *gin.Context, docID string, need repo.Role) bool {
+	_, ok := h.docRole(c, docID, need)
+	return ok
+}
+
+// docRole returns the role of the caller on a document when it is need or
+// more. Otherwise it answers the caller as needDocRole does.
+func (h handlers) docRole(c *gin.Context, docID string, need repo.Role) (repo.Role, bool) {
 	role, err := h.deps.repository.RoleForDocument(c.Request.Context(), *current(c), docID)
 	if err != nil {
 		// A lookup failure is a server fault, not a permission verdict.
 		internalErr(c, err)
-		return false
+		return role, false
 	}
 	if atLeast(role, need) {
-		return true
+		return role, true
 	}
 	// RoleNone also means that the document does not exist. Then the answer
 	// is 404, which GET /v1/documents/{id} already gives to every caller.
@@ -491,7 +498,7 @@ func (h handlers) needDocRole(c *gin.Context, docID string, need repo.Role) bool
 	default:
 		denyDocRole(c, need)
 	}
-	return false
+	return role, false
 }
 
 // denyDocRole answers a caller whose role on a document is less than need.

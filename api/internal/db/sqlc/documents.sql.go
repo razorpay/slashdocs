@@ -27,7 +27,7 @@ const getDocument = `-- name: GetDocument :one
 SELECT d.id,d.title,d.current_version_id,d.seq,d.owner_type,d.owner_id,
        COALESCE(u.email,'') AS owner_email,
        COALESCE(u.name,sa.name,'') AS owner_name,
-       COALESCE(d.parent_folder_id,'') AS parent_folder_id
+       COALESCE(d.parent_folder_id,'') AS parent_folder_id, d.format
 FROM documents d
 LEFT JOIN users u ON d.owner_type='user' AND u.id=d.owner_id
 LEFT JOIN service_accounts sa -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
@@ -46,6 +46,7 @@ type GetDocumentRow struct {
 	OwnerEmail       string
 	OwnerName        string
 	ParentFolderID   string
+	Format           string
 }
 
 // nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
@@ -62,6 +63,7 @@ func (q *Queries) GetDocument(ctx context.Context, id string) (GetDocumentRow, e
 		&i.OwnerEmail,
 		&i.OwnerName,
 		&i.ParentFolderID,
+		&i.Format,
 	)
 	return i, err
 }
@@ -102,8 +104,8 @@ func (q *Queries) IndexDocuments(ctx context.Context, rowLimit int32) (int64, er
 }
 
 const insertDocument = `-- name: InsertDocument :exec
-INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq)
-VALUES($1,$2,$3,$4,NULLIF($5::text,''),1)
+INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq,format)
+VALUES($1,$2,$3,$4,NULLIF($5::text,''),1,$6)
 `
 
 type InsertDocumentParams struct {
@@ -112,6 +114,7 @@ type InsertDocumentParams struct {
 	OwnerType      string
 	OwnerID        string
 	ParentFolderID string
+	Format         string
 }
 
 // The first version of a document is its seq 1.
@@ -122,6 +125,7 @@ func (q *Queries) InsertDocument(ctx context.Context, arg InsertDocumentParams) 
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ParentFolderID,
+		arg.Format,
 	)
 	return err
 }

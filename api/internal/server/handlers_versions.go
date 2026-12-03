@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,6 +159,9 @@ func (h handlers) createVersion(c *gin.Context) {
 		badRequest(c, errHTMLNotUTF8)
 		return
 	}
+	if !h.fileFitsFormat(c, docID) {
+		return
+	}
 	observeHTML("version_create", len(html))
 	summary := strings.TrimSpace(c.PostForm("change_summary"))
 	v, onto, err := h.deps.repository.SaveVersion(c.Request.Context(), docID, base, baseSeq, *current(c), func(old []byte) ([]byte, string, error) {
@@ -177,6 +181,36 @@ func (h handlers) createVersion(c *gin.Context) {
 		h.followLater(c, docID)
 	}
 	c.JSON(savedStatus(onto), createVersionResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, Rebased: onto.Rebased, Seq: v.Seq, Unchanged: onto.Unchanged})
+}
+
+// fileFitsFormat refuses a file whose extension names another kind of page
+// than the document's. A document keeps its format, so a CSV file in a
+// Markdown document would show as broken Markdown. Code of one language in
+// a document of another, such as .sql for mysql, makes the same listing. A
+// file of no known extension takes the format of the document.
+func (h handlers) fileFitsFormat(c *gin.Context, docID string) bool {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return true
+	}
+	format, known := render.FormatOfFile(file.Filename)
+	if !known {
+		return true
+	}
+	d, err := h.deps.repository.GetDocument(c.Request.Context(), docID)
+	if err != nil {
+		internalErr(c, err)
+		return false
+	}
+	if format.Kind() != d.Format.Kind() {
+		takes := "." + d.Format.Ext() + " files"
+		if d.Format.Kind() == render.Text {
+			takes = "code or text files"
+		}
+		badRequest(c, "This document takes "+takes+", not ."+format.Ext()+" files.")
+		return false
+	}
+	return true
 }
 
 // errHTMLNotUTF8 refuses an upload: the live document is always valid UTF-8.
@@ -520,6 +554,9 @@ func (h handlers) renderPrintVersion(c *gin.Context) {
 		return
 	}
 	b, err := h.deps.repository.GetVersionHTML(c.Request.Context(), vid)
+	if err == nil {
+		b, err = h.pageOf(c.Request.Context(), docID, b)
+	}
 	if errors.Is(err, repo.ErrNotFound) {
 		notFound(c)
 		return
@@ -567,6 +604,9 @@ func (h handlers) renderVersion(c *gin.Context) {
 	if errors.Is(err, repo.ErrStale) {
 		b, _, err = h.deps.repository.GetVersionHTMLAt(c.Request.Context(), vid, repo.LiveSeq)
 	}
+	if err == nil {
+		b, err = h.pageOf(c.Request.Context(), docID, b)
+	}
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			incRender("rendered", "not_found")
@@ -597,6 +637,13 @@ func secureRenderCookie(c *gin.Context, appOrigin string) bool {
 		return true
 	}
 	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
+
+// pageOf returns the HTML page that shows source, a source of the document
+// docID.
+func (h handlers) pageOf(ctx context.Context, docID string, source []byte) ([]byte, error) {
+	d, err := h.deps.repository.GetDocument(ctx, docID)
+	return d.Format.Page(source), err
 }
 
 // versionSource returns the source of the version id at the seq of the
@@ -731,7 +778,7 @@ func (h handlers) loadVersion(c *gin.Context, role repo.Role) (repo.Version, boo
 
 // GetVersionHTML godoc
 // @Summary Get version HTML
-// @Description Gives the content of the version. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.
+// @Description Gives the source of the version, in the format of the document. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.
 // @Tags versions
 // @Security bearerAuth
 // @Security cookieAuth
@@ -762,11 +809,20 @@ func (h handlers) getVersionHTML(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
+	d, err := h.deps.repository.GetDocument(c.Request.Context(), v.DocumentID)
+	if err != nil {
+		internalErr(c, err)
+		return
+	}
+	contentType := "text/plain; charset=utf-8"
+	if d.Format == render.HTML {
+		contentType = "text/html; charset=utf-8"
+	}
 	observeHTML("version_download", len(b))
 	incVersion("html_downloaded", actorType(c))
 	c.Header("X-Slashdocs-Seq", strconv.FormatInt(seq, 10))
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Disposition", `attachment; filename="slashdocs-`+v.ID+`.html"`)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", b)
+	c.Header("Content-Disposition", `attachment; filename="slashdocs-`+v.ID+"."+d.Format.Ext()+`"`)
+	c.Data(http.StatusOK, contentType, b)
 }
