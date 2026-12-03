@@ -11,7 +11,9 @@ name: Release
 #     SLASHDOCS_CLI_SIGNING_PRIVATE_KEY secret. All CLI builds trust the
 #     SLASHDOCS_CLI_SIGNING_PUBLIC_KEY variable.
 #   - A GitHub Release with CLI archives, checksums, the packaged Helm chart,
-#     and a changelog generated from the commits since the previous tag.
+#     the signed CLI binaries that the image serves, and a changelog generated
+#     from the commits since the previous tag. A later image can serve those
+#     binaries as a bridge after a change of the signing key.
 
 on:
   push:
@@ -89,6 +91,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Export the signed CLI binaries
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          target: cli-binaries
+          outputs: type=local,dest=dist-cli
+          build-args: |
+            SLASHDOCS_VERSION=${{ github.ref_name }}
+            SLASHDOCS_COMMIT_SHA=${{ github.sha }}
+            SLASHDOCS_CLI_SIGNING_PUBLIC_KEY=${{ vars.SLASHDOCS_CLI_SIGNING_PUBLIC_KEY }}
+          secret-envs: |
+            SLASHDOCS_CLI_SIGNING_PRIVATE_KEY=SLASHDOCS_CLI_SIGNING_PRIVATE_KEY
+          cache-from: type=gha
+
+      - name: Upload the signed CLI binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-binaries
+          path: dist-cli/
+          if-no-files-found: error
+
   release:
     name: GitHub Release
     runs-on: ubuntu-latest
@@ -120,6 +144,12 @@ jobs:
         run: |
           npm ci --prefix frontend
           npm run build --prefix frontend
+
+      - name: Download the signed CLI binaries
+        uses: actions/download-artifact@v7
+        with:
+          name: cli-binaries
+          path: dist-cli
 
       - name: Set up Helm
         uses: azure/setup-helm@v5

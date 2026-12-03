@@ -315,6 +315,7 @@ func (s *Server) routes(deps dependencies) {
 	s.engine.GET("/install.sh", h.installScript)
 	s.engine.GET("/skills/:name/SKILL.md", h.downloadSkill)
 	s.engine.GET("/cli/:os/:arch", h.downloadCLI)
+	s.engine.GET("/cli/bridge/:os/:arch", h.downloadBridgeCLI)
 	registerAPIDocsRoutes(s.engine, deps)
 	s.engine.GET("/v/:id/:version_id", h.renderVersion)
 	s.engine.GET("/print/:id/:version_id", h.renderPrintVersion)
