@@ -88,6 +88,7 @@ RUN env CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldfl
 
 # The signed CLI binaries of this build. release.yml attaches them to the
 # GitHub release, so that a later image can serve them as a bridge.
+# nosemgrep: razorpay.custom-docker-base-image-check - scratch is the empty image that Docker reserves. No registry serves it.
 FROM scratch AS cli-binaries
 COPY --from=builder /src/api/internal/server/download_dist/slashdocs-* /
 
