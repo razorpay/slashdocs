@@ -116,8 +116,8 @@ test("uploads a file with a secret only after Upload anyway", async ({
   const title = uniqueName("Secret upload");
   await page.goto("/app/documents");
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Upload an HTML file" }).click();
-  const dialog = page.getByRole("dialog", { name: "Upload an HTML file" });
+  await page.getByRole("menuitem", { name: "Upload a file" }).click();
+  const dialog = page.getByRole("dialog", { name: "Upload a file" });
   await dialog.getByLabel("Title").fill(title);
   // Built from parts, so that this file does not look like it holds a key.
   const key = "AKIA" + "IOSFODNN7EXAMPLE";
