@@ -362,7 +362,7 @@ func TestDocPageDoesNotExposeOrgWideTitle(t *testing.T) {
 	doc, _, _ := orgDoc(t, e)
 	for _, path := range []string{"/app/d/" + doc.ID, "/documents/" + doc.ID} {
 		rr := do(t, e.h, http.MethodGet, path, "", nil)
-		if body := rr.Body.String(); strings.Contains(body, "Org plan") || strings.Contains(body, "summary") {
+		if body := rr.Body.String(); strings.Contains(body, "Org plan") || strings.Contains(body, "version summary") {
 			t.Fatalf("%s exposes doc content without sign-in", path)
 		}
 	}

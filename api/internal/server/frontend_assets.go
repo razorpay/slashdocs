@@ -24,8 +24,8 @@ import (
 //go:embed all:frontend_dist
 var frontendFS embed.FS
 
-// shellTitle is the <title> of the built index.html. A document page replaces
-// it with the document's head.
+// shellTitle is the <title> of the built index.html. The server replaces it
+// with the head of the page.
 const shellTitle = "<title>slashdocs</title>"
 
 // staleAssetReload is the answer to a script that the build does not have.
@@ -66,11 +66,15 @@ func embeddedFrontend() fs.FS {
 
 // registerFrontendRoutes serves h.deps.frontend as a single-page app: existing
 // files as they are, and index.html with the public URL and the build filled
-// in for every other GET or HEAD. Document pages also get the document's head.
+// in for every other GET or HEAD, and with the head of the page.
 func registerFrontendRoutes(r *gin.Engine, h handlers) {
 	dist := h.deps.frontend
 	fileServer := http.FileServer(http.FS(dist))
 	appOrigin := strings.TrimRight(h.deps.appOrigin, "/")
+	var previewImage string
+	if appOrigin != "" {
+		previewImage = appOrigin + linkPreviewImage
+	}
 
 	assets := subOrEmpty(dist, "assets")
 	assetServer := http.StripPrefix("/assets/", http.FileServer(http.FS(assets)))
@@ -110,14 +114,15 @@ func registerFrontendRoutes(r *gin.Engine, h handlers) {
 		}
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_PUBLIC_URL_VALUE__"), []byte(appOrigin))
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_BUILD_VALUE__"), []byte(h.deps.frontendBuild))
+		head := appHead
 		if id, ok := documentPageID(urlPath); ok {
 			// The head depends on who asks: no shared cache may keep the page, and
 			// the browser must ask again before it reuses it.
 			c.Header("Cache-Control", "private, no-cache")
-			if head := h.documentHead(c.Request, id); head != nil {
-				index = bytes.Replace(index, []byte(shellTitle), head, 1)
-			}
+			head = h.documentHead(c.Request, id)
 		}
+		head.Image = previewImage
+		index = bytes.Replace(index, []byte(shellTitle), head.render(c.Request.Context()), 1)
 		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	})
 }

@@ -36,6 +36,12 @@ func TestShellTitleMatchesTheWebApp(t *testing.T) {
 	check("the built index.html", built)
 }
 
+func TestTheWebAppShipsTheLinkPreviewImage(t *testing.T) {
+	if _, err := os.Stat("../../../frontend/public" + linkPreviewImage); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestDocumentDescriptionFallsBackToAByline(t *testing.T) {
 	updated := time.Date(2026, 10, 28, 7, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
