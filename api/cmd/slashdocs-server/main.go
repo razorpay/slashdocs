@@ -25,6 +25,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/server"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // HTTP server timeouts. WriteTimeout is deliberately absent (zero): the KV
@@ -190,9 +191,10 @@ func newKVEventListenerFactory(mode kvevents.Mode, databaseURL, configuredListen
 }
 
 type originSettings struct {
-	appOrigin     string
-	renderOrigin  string
-	sessionSecret string
+	appOrigin          string
+	renderOrigin       string
+	renderAllowedHosts []string
+	sessionSecret      string
 }
 
 func loadOriginSettings() (originSettings, error) {
@@ -222,7 +224,11 @@ func loadOriginSettings() (originSettings, error) {
 	if len(sessionSecret) < 32 {
 		return originSettings{}, errors.New("SESSION_SECRET must be at least 32 bytes")
 	}
-	return originSettings{appOrigin: appOrigin, renderOrigin: renderOrigin, sessionSecret: sessionSecret}, nil
+	renderAllowedHosts, err := render.ParseAllowedHosts(splitCSV(os.Getenv("SLASHDOCS_RENDER_ALLOWED_HOSTS")))
+	if err != nil {
+		return originSettings{}, fmt.Errorf("SLASHDOCS_RENDER_ALLOWED_HOSTS: %w", err)
+	}
+	return originSettings{appOrigin: appOrigin, renderOrigin: renderOrigin, renderAllowedHosts: renderAllowedHosts, sessionSecret: sessionSecret}, nil
 }
 
 type deploymentSettings struct {
@@ -362,6 +368,7 @@ func newApplicationServer(ctx context.Context, store *pgrepo.Store, blobs blob.S
 		AppOrigin:                 origins.appOrigin,
 		RenderOrigin:              origins.renderOrigin,
 		PreviousOrigins:           splitCSV(os.Getenv("SLASHDOCS_PREVIOUS_ORIGINS")),
+		RenderAllowedHosts:        origins.renderAllowedHosts,
 		OIDC:                      oidcProvider,
 		PreviousOIDCIssuers:       splitCSV(os.Getenv("SLASHDOCS_OIDC_PREVIOUS_ISSUER_URLS")),
 		OIDCProviderName:          providerName,

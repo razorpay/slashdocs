@@ -126,6 +126,47 @@ func TestRenderCSPAllowsConfiguredAppOrigin(t *testing.T) {
 	}
 }
 
+func TestRenderCSPLimitsDocumentsToAllowedHosts(t *testing.T) {
+	e := newConfiguredTestEnv(t, server.Config{
+		Environment:        "test",
+		AppOrigin:          "https://app.example",
+		SessionSecret:      "test-secret",
+		RenderAllowedHosts: []string{"fonts.googleapis.com", "cdn.jsdelivr.net"},
+	})
+	docID, verID := e.createDocument("Doc", "<html><body>x</body></html>", fixtureOwner)
+
+	tokRR := do(t, e.h, http.MethodPost, "/v1/documents/"+docID+"/versions/"+verID+"/render-token", "", map[string]string{
+		"X-Test-Principal": principalHeader(fixtureOwner),
+	})
+	assertStatus(t, tokRR, http.StatusOK)
+	var tok struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(tokRR.Body.Bytes(), &tok); err != nil {
+		t.Fatal(err)
+	}
+	rr := doRaw(t, e.h, http.MethodGet, tok.URL, nil, map[string]string{
+		"Cookie": tokRR.Result().Cookies()[0].String(),
+	})
+	assertStatus(t, rr, http.StatusOK)
+	csp := rr.Header().Get("Content-Security-Policy")
+	hosts := "'self' https://fonts.googleapis.com https://cdn.jsdelivr.net"
+	for _, want := range []string{
+		"connect-src " + hosts,
+		"script-src " + hosts + " 'unsafe-inline' 'unsafe-eval'",
+		"img-src " + hosts + " data: blob:",
+		"form-action 'none'",
+		"frame-ancestors https://app.example",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP = %q, want %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "*") {
+		t.Fatalf("CSP = %q, want no wildcard sources", csp)
+	}
+}
+
 func TestRenderRouteRequiresRenderHostWhenConfigured(t *testing.T) {
 	e := newConfiguredTestEnv(t, server.Config{Environment: "test", AppOrigin: "https://app.example", RenderOrigin: "https://doc.example", SessionSecret: "test-secret"})
 	token := (auth.SessionCodec{Secret: []byte("test-secret")}).SignForAudience("render:"+e.doc.ID+"/"+e.ver.ID, "render", 5*time.Minute)
