@@ -45,7 +45,10 @@ format:
 
 1. Run `slashdocs guidelines` if you have not already done so in this session.
 2. Write the artifact as a single HTML file that follows those guidelines.
-3. Save it locally (for example `report.html`).
+   People edit HTML documents in the browser. Use Markdown, CSV or another
+   format only when the file itself matters, such as a README that also
+   lives in a repository (see `slashdocs guidelines core formats`).
+3. Save it locally (for example `report.html` or `report.md`).
 4. Use `slashdocs docs --help` and `slashdocs docs create --help` to confirm current
    syntax.
 5. Publish with the CLI. To put the document in a folder, add

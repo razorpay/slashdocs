@@ -22,6 +22,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	dbsqlc "github.com/razorpay/slashdocs/api/internal/db/sqlc"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // htmlContentType is the content type stored for all version HTML blobs.
@@ -331,7 +332,7 @@ func principalHasGrant(p auth.Principal, principalType, principalID string) bool
 	return false
 }
 
-func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title, folderID string, html []byte) (repo.Document, repo.Version, error) {
+func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title, folderID string, format render.Format, html []byte) (repo.Document, repo.Version, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return repo.Document{}, repo.Version{}, err
@@ -355,14 +356,14 @@ func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title,
 			_ = s.blobs.Delete(context.WithoutCancel(ctx), blobKey)
 		}
 	}()
-	if err := q.InsertDocument(ctx, dbsqlc.InsertDocumentParams{ID: docID, Title: title, OwnerType: string(owner.Type), OwnerID: owner.ID, ParentFolderID: folderID}); err != nil {
+	if err := q.InsertDocument(ctx, dbsqlc.InsertDocumentParams{ID: docID, Title: title, OwnerType: string(owner.Type), OwnerID: owner.ID, ParentFolderID: folderID, Format: string(format)}); err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" { // the folder does not exist
 			return repo.Document{}, repo.Version{}, repo.ErrNotFound
 		}
 		return repo.Document{}, repo.Version{}, err
 	}
-	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, SearchText: searchText(html)})
+	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, SearchText: searchText(format.Page(html))})
 	if err != nil {
 		return repo.Document{}, repo.Version{}, err
 	}
@@ -374,7 +375,7 @@ func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title,
 	}
 	committed = true
 	s.states.put(docID, newLiveState(verID, 1, html))
-	return repo.Document{ID: docID, Title: title, Owner: owner, CurrentVersionID: verID, Seq: 1, ParentFolderID: folderID}, repo.Version{ID: verID, Number: 1, DocumentID: docID, CreatedBy: owner, SHA256: sum, CreatedAt: pgTimeRFC3339(createdAt), Authors: []auth.Principal{owner}, Seq: 1}, nil
+	return repo.Document{ID: docID, Title: title, Owner: owner, CurrentVersionID: verID, Format: format, Seq: 1, ParentFolderID: folderID}, repo.Version{ID: verID, Number: 1, DocumentID: docID, CreatedBy: owner, SHA256: sum, CreatedAt: pgTimeRFC3339(createdAt), Authors: []auth.Principal{owner}, Seq: 1}, nil
 }
 func (s *Store) GetDocument(ctx context.Context, id string) (repo.Document, error) {
 	r, err := s.q.GetDocument(ctx, id)
@@ -1594,13 +1595,19 @@ func (s *Store) ListDocumentKV(ctx context.Context, documentID string) (repo.Doc
 		return repo.DocumentKVSnapshot{}, err
 	}
 	items := make(map[string]json.RawMessage, len(rows))
+	meta := make(map[string]repo.DocumentKVMeta, len(rows))
 	for _, row := range rows {
 		items[row.Key] = append(json.RawMessage(nil), row.Value...)
+		m := repo.DocumentKVMeta{UpdatedAt: pgTimeRFC3339(row.UpdatedAt)}
+		if row.UpdatedByID != "" {
+			m.UpdatedBy = &repo.Person{ID: row.UpdatedByID, Name: row.UpdatedByName}
+		}
+		meta[row.Key] = m
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return repo.DocumentKVSnapshot{}, err
 	}
-	return repo.DocumentKVSnapshot{Revision: rev, Items: items}, nil
+	return repo.DocumentKVSnapshot{Revision: rev, Items: items, Meta: meta}, nil
 }
 
 func (s *Store) ListDocumentKVEvents(ctx context.Context, documentID string, afterRevision int64, limit int32) ([]repo.DocumentKVEvent, error) {
@@ -1870,7 +1877,7 @@ func (s *Store) DeclineOwnershipTransfer(ctx context.Context, id string, user au
 }
 
 func docFromGet(r dbsqlc.GetDocumentRow) repo.Document {
-	return repo.Document{ID: r.ID, Title: r.Title, CurrentVersionID: r.CurrentVersionID.String, Seq: r.Seq, Owner: auth.Principal{Type: auth.PrincipalType(r.OwnerType), ID: r.OwnerID, Email: r.OwnerEmail, Name: r.OwnerName}, ParentFolderID: r.ParentFolderID}
+	return repo.Document{ID: r.ID, Title: r.Title, CurrentVersionID: r.CurrentVersionID.String, Format: render.Format(r.Format), Seq: r.Seq, Owner: auth.Principal{Type: auth.PrincipalType(r.OwnerType), ID: r.OwnerID, Email: r.OwnerEmail, Name: r.OwnerName}, ParentFolderID: r.ParentFolderID}
 }
 func docFromList(r dbsqlc.ListDocumentsRow) repo.Document {
 	d := repo.Document{ID: r.ID, Title: r.Title, CurrentVersionID: r.CurrentVersionID.String, Owner: auth.Principal{Type: auth.PrincipalType(r.OwnerType), ID: r.OwnerID, Email: r.OwnerEmail, Name: r.OwnerName}}

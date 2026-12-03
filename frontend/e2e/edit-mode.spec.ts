@@ -453,8 +453,8 @@ test("an HTML file that the editor uploads from Edit mode replaces the document,
     .toContain("The notes say why. Clearly.");
 
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Replace with an HTML file" }).click();
-  const sheet = page.getByRole("dialog", { name: "Replace with an HTML file" });
+  await page.getByRole("menuitem", { name: "Replace with a file" }).click();
+  const sheet = page.getByRole("dialog", { name: "Replace with a file" });
   const uploaded = html.replace("The notes say why.", "The file says why.");
   await sheet.locator('input[type="file"]').setInputFiles({
     name: "uploaded.html",

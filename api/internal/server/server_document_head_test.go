@@ -15,6 +15,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/googlegroups"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	"github.com/razorpay/slashdocs/api/internal/server"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 const testShell = `<!doctype html><html><head><title>slashdocs</title></head><body><div id="root"></div></body></html>`
@@ -80,7 +81,7 @@ func TestDocumentPageHeadForReader(t *testing.T) {
 func TestDocumentPageHeadUsesAnExcerpt(t *testing.T) {
 	e := newShellTestEnv(t, server.Config{Environment: "test"})
 	doc, _, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Launch plan", "",
-		[]byte("<html><body><h1>Launch plan</h1><p>We ship on Friday.</p></body></html>"))
+		render.HTML, []byte("<html><body><h1>Launch plan</h1><p>We ship on Friday.</p></body></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

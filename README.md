@@ -25,6 +25,7 @@ Instead of pasting giant reports into chat, give the work a shared home where yo
 ## Features
 
 - One self-contained HTML file per document
+- Markdown, MDX, Jupyter notebooks, CSV and code as documents too: slashdocs keeps the source and shows it as a styled page, with highlighted code, Mermaid diagrams, math and alerts. Tasks and MDX controls (choices, fields, polls, ratings) are live state that all readers share
 - Browser review UI with sandboxed rendering
 - Comments on exact text or pinned to a spot in a chart or diagram, with replies, reactions, resolve/reopen, and unread marks
 - Live co-editing: editors change the document in place (words, paragraphs, lists, bold, italic and links), several at once, and readers see each change as it happens
@@ -174,7 +175,7 @@ slashdocs auth whoami
 
 slashdocs docs create report.html --title "Agent report"
 slashdocs docs list
-slashdocs docs pull doc_123 --out report.html
+slashdocs docs pull doc_123 --out report.html   # notes.md for a Markdown document
 slashdocs docs push doc_123 report.html --summary "Update findings"
 slashdocs docs edit doc_123 --old "TTL of 10 minutes" --new "TTL of 5 minutes"
 

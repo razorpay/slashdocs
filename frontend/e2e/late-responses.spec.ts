@@ -124,8 +124,8 @@ test("an upload that ends after the reader opened an earlier version leaves them
   });
   await page.goto(`/app/d/${document.id}`);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Replace with an HTML file" }).click();
-  const sheet = page.getByRole("dialog", { name: "Replace with an HTML file" });
+  await page.getByRole("menuitem", { name: "Replace with a file" }).click();
+  const sheet = page.getByRole("dialog", { name: "Replace with a file" });
   await sheet.locator('input[type="file"]').setInputFiles({
     name: "third.html",
     mimeType: "text/html",

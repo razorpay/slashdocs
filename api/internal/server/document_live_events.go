@@ -276,14 +276,12 @@ func (h handlers) announceThread(c *gin.Context, threadID string) {
 func (h handlers) announceThreadOf(ctx context.Context, docID, threadID string, actor auth.Principal) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveEventWriteTimeout)
 	defer cancel()
-	var versionID string
-	if d, err := h.deps.repository.GetDocument(ctx, docID); err == nil {
-		versionID = d.CurrentVersionID
-	}
+	d, _ := h.deps.repository.GetDocument(ctx, docID)
+	versionID := d.CurrentVersionID
 	// The parse that the placement of the thread needs runs before the lock
 	// that the event takes, so that a large document does not hold up its
 	// other events. A thread on the current version needs none.
-	doc := h.placementOf(ctx, versionID)
+	doc := h.placementOf(ctx, d.Format, versionID)
 	if root, err := h.deps.repository.GetComment(ctx, threadID); err == nil {
 		commentPlacement(root, versionID, doc)
 	}
