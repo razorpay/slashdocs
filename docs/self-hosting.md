@@ -834,25 +834,29 @@ configured for the server.
 
 ## Document titles and link previews
 
-For a document page (`/app/d/:id`), the server also puts the document's title,
-a short description and Open Graph tags into `index.html`, so that browser
-tabs, bookmarks and link previews show the document before the app loads. The
-description is the start of the document's text, or the owner and the date of
-the last version when the text is not indexed yet. Sensitive values such as
-one-time codes are redacted from the description.
+Every page of the web app gets a title, a description and Open Graph tags in
+`index.html`, so that browser tabs, bookmarks and link previews name the page
+before the app loads. With `SLASHDOCS_APP_ORIGIN` set, link previews also show
+the slashdocs preview image.
 
-Only a caller who may read the document gets them. Everyone else, including a
-chat app that fetches the link to preview it, gets the generic page. On a
-`public` deployment, a document shared with everyone therefore previews in any
-chat app; on an `org` deployment, link previews stay generic, because the app
-that fetches the link is not signed in. There, the Slack app can still preview
-documents that everyone in the organization can open (see [Slack link
+A caller who may read a document gets the document's title and a short
+description on its page (`/app/d/:id`). The description is the start of the
+document's text, or the owner and the date of the last version when the text
+is not indexed yet. Sensitive values such as one-time codes are redacted from
+the description.
+
+Everyone else, including a chat app that fetches the link to preview it, gets
+"slashdocs document · Sign in to see if you have access". On a `public`
+deployment, a document shared with everyone therefore previews in any chat
+app. On an `org` deployment, link previews do not name the document, because
+the app that fetches the link is not signed in. There, the Slack app can still
+preview documents that everyone in the organization can open (see [Slack link
 previews](comment-notifications.md#slack-link-previews)). `og:url` needs
 `SLASHDOCS_APP_ORIGIN`.
 
 Document pages are sent with `Cache-Control: private, no-cache`, because their
 content depends on who asks. If the lookups take longer than a second, the
-server sends the generic page. With Google Groups enabled, a reader whose access
+page does not name the document. With Google Groups enabled, a reader whose access
 comes from a group gets the document's head only while their memberships are
 cached; the page never asks the directory.
 
