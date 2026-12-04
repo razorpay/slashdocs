@@ -40,6 +40,7 @@ go.work.sum
 /dist/
 # Helm chart packaged by the release workflow before GoReleaser runs
 /dist-chart/
+/dist-cli/
 completions/
 
 # Frontend dependencies and generated bundles
@@ -78,6 +79,9 @@ cli/internal/cli/local_dist/**
 api/internal/server/download_dist/**
 !api/internal/server/download_dist/
 !api/internal/server/download_dist/.gitkeep
+api/internal/server/cli_bridge_dist/**
+!api/internal/server/cli_bridge_dist/
+!api/internal/server/cli_bridge_dist/.gitkeep
 
 # Local planning and scratch output (never part of the project)
 /planning/

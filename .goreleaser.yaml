@@ -73,6 +73,9 @@ release:
   mode: replace
   extra_files:
     - glob: dist-chart/slashdocs-*.tgz
+    # The signed CLI binaries that the image serves. A later image can serve
+    # them as a bridge (see docs/releasing.md).
+    - glob: dist-cli/slashdocs-*
   header: |
     ## slashdocs {{ .Tag }}
 

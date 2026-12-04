@@ -148,3 +148,10 @@ func TestDownloadSkillRejectsUnknownSkill(t *testing.T) {
 
 	assertStatus(t, rr, http.StatusNotFound)
 }
+
+func TestDownloadBridgeCLIWithoutABridgeIsNotFound(t *testing.T) {
+	h := newTestEnv(t).h
+	for _, path := range []string{"/cli/bridge/linux/amd64", "/cli/bridge/plan9/amd64"} {
+		assertStatus(t, do(t, h, http.MethodGet, path, "", nil), http.StatusNotFound)
+	}
+}
