@@ -698,13 +698,13 @@ describe("DocBar auto-delete", () => {
     serverConfig = { document_expiry_enabled: true };
     renderDocBar();
     await user.click(screen.getByRole("button", { name: "More" }));
-    // It comes right after Rename and Upload version.
+    // It comes right after Rename.
     const items = (await screen.findAllByRole("menuitem")).map((i) =>
       i.textContent?.trim(),
     );
     const at = items.findIndex((name) => name?.startsWith("Auto-delete"));
     expect(at).toBeGreaterThan(0);
-    expect(items[at - 1]).toMatch(/Replace with an HTML file/);
+    expect(items[at - 1]).toMatch(/^Rename/);
     await user.click(screen.getByRole("menuitem", { name: "Auto-delete…" }));
     expect(await screen.findByRole("heading", { name: "Auto-delete" })).toBeVisible();
     // The dialog gives the focus back to the menu button.
