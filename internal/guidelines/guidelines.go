@@ -33,10 +33,93 @@ A document is ONE HTML file.
   - Do not hide important content behind hover-only interactions. Readers and
     reviewers should be able to scan, select, copy, and comment on the artifact.
 
+A document can also be Markdown, or another format that slashdocs shows as a
+styled page. See:
+  slashdocs guidelines core formats
+
 Useful next pages:
   slashdocs guidelines core assets
+  slashdocs guidelines core formats
   slashdocs guidelines rendering theme
   slashdocs guidelines review
+`,
+	},
+	{
+		Path:    []string{"core", "formats"},
+		Summary: "Markdown, MDX, notebooks, tables and code as documents.",
+		Aliases: [][]string{{"formats"}, {"markdown"}},
+		Body: `slashdocs guidelines: core formats
+
+A document keeps its source in one format for good. The file extension gives
+the format at create, and --format overrides it (the MCP tool takes format):
+  html      .html .htm    your own page, with full control of the design
+  markdown  .md           GitHub Flavored Markdown
+  mdx       .mdx          Markdown with components
+  text      .txt .log     plain text with numbered lines
+  csv, tsv  .csv .tsv     a table; the first row is the header
+  notebook  .ipynb        a Jupyter notebook with its outputs
+  code      .py .go ...   highlighted code with numbered lines, for any
+                          language that has a common file extension
+
+slashdocs shows each format other than HTML as a styled page that follows the
+reader's theme. You pull and push the source as it is, and edit_document finds
+and replaces text in it. Readers comment on the page. Editors change the
+source through an agent: only HTML documents can be edited in the browser.
+
+HTML is the default, because people can edit an HTML document in the
+browser. Choose another format when the file itself matters: a README or
+docs that also live in a repository, a checklist that an agent keeps, a
+notebook, a data file or source code.
+
+Markdown supports:
+  - Tables, task lists, strikethrough, footnotes, definition lists, and
+    autolinks.
+  - Shared task lists: readers check and uncheck the tasks of - [ ] and
+    - [x] items, and all readers see the change at once. The check is in the
+    document KV, not in the source, so a check makes no version. [x] is the
+    state of a task that no reader changed. A check follows its task through
+    your edits, as a comment follows its text: fix, add to or move a task,
+    or add tasks around it, and it stays checked. A task that you write
+    again in other words, or whose numbers change, such as v1 to v2, starts
+    with the state of the source.
+  - Highlighted code: put the language after the fence, as in ` + "```go" + `.
+  - Diagrams: a ` + "```mermaid" + ` fence.
+  - Math: $inline$, $$display$$ (it can span lines), or a ` + "```math" + ` fence.
+  - Alerts: a block quote that starts with [!NOTE], [!TIP], [!IMPORTANT],
+    [!WARNING] or [!CAUTION] on its own line.
+  - Front matter: title becomes the heading when the text starts with no
+    "# " heading, and description the lead paragraph under it.
+  - HTML, as in an HTML document, for what Markdown cannot say.
+
+MDX: imports, exports and {/* comments */} show nothing. A component on lines
+of its own holds Markdown. <Note>, <Tip>, <Info>, <Warning>, <Caution>,
+<Danger> and <Callout type="..."> are alerts. <Tabs>/<Tab title>, <Steps>/<Step
+title> and <Cards>/<Card title> have their own styles. Other components show
+their content. Expressions such as {props.name} show as text.
+
+MDX controls keep their values in the document KV, and all readers see a
+change at once. Write each control on a line of its own:
+  <Choice name="status" options="Todo, Doing, Done" value="Todo" />
+      buttons of which the reader presses one
+  <Field label="Owner" placeholder="Who drives this?" />
+      a line of text
+  <Date label="Launch date" />
+      a date
+  <Counter label="Open bugs" value="3" />
+      a number, with buttons for less and more
+  <Poll label="Launch day" options="Mon, Tue, Wed" />
+      each reader votes for one option, and each option shows its votes
+  <Rating label="How clear is this plan?" />
+      each reader gives one to five stars, and the mean shows
+name gives the key of the value, and label shows beside the control. When
+one of the two is not set, the other gives it. value is the value until a
+reader changes it. Controls of the same name share one value. Editors set
+choices, fields, dates, counters and tasks. Commenters vote in polls and
+rate, and a second press takes the vote back. The name of who set a value
+shows beside it, and the names of the voters show on each option of a
+poll: votes are not secret.
+
+CSV and TSV: a click on a header sorts the rows, for that reader only.
 `,
 	},
 	{
@@ -72,6 +155,10 @@ Push an update to an existing document:
   slashdocs docs pull <doc_id> --out report.html
   (edit report.html)
   slashdocs docs push <doc_id> report.html --summary 'Address comments'
+
+  Pull to a file with the extension of the format of the document, such as
+  report.md for a Markdown document. The server refuses a push of a file of
+  another format, though code may change its language.
 
 Change existing text without uploading the file again:
   slashdocs docs edit <doc_id> --old 'TTL of 10 minutes' --new 'TTL of 5 minutes'
@@ -327,7 +414,8 @@ Semantics:
   - KV writes persist immediately. There is no Save button for KV updates.
   - KV writes do not create document versions.
   - Template/HTML updates still go through the ordinary publish/version flow.
-  - Viewers can read KV values. Editors can write KV values.
+  - Viewers can read KV values. Editors can write KV values. Commenters can
+    write the keys of their own (see below).
   - Values must be JSON-serializable.
   - null is a delete sentinel. set(key, null) deletes key, and passing null or
     undefined in patch deletes that key.
@@ -344,6 +432,23 @@ Semantics:
   - Treat kvchange as a render/update signal and read the payload or call
     get/all for the state you need. Do not rely on remote realtime fanout unless
     a future slashdocs guideline explicitly promises it.
+
+Who changed a key, and who reads:
+  const meta = await window.slashdocs.kv.meta();
+  // { "tracker:owner": { updated_at: "...", updated_by: { id, name } } }
+
+  const me = await window.slashdocs.me();
+  // { id, name, picture_url, role } or null for a reader who is not signed
+  // in. role is "viewer", "commenter", "editor" or "owner".
+
+  - The hydrate event also carries meta and reader, and each change carries
+    updated_by. A document sees no email of any person.
+  - A key that starts with by:, an id and a colon belongs to that person,
+    such as "by:" + me.id + ":vote.launch". Only they write it, whatever
+    their role, and commenters write such keys too. Use these keys for
+    votes, ratings and other values that each reader gives once. Editors
+    write all other keys. All readers read all keys, with the name of who
+    wrote each, so a vote is not secret.
 
 Small dropdown example:
   <select id="status">

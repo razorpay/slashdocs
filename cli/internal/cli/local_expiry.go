@@ -101,7 +101,7 @@ func (s *localDocs) findExpired(now time.Time) (expired, orphans []string, err e
 			return nil
 		}
 		doc, isState := sidecarDoc(p)
-		if !isState && (strings.HasPrefix(de.Name(), ".") || !isHTML(p)) {
+		if !isState && (strings.HasPrefix(de.Name(), ".") || !isDocument(p)) {
 			return nil
 		}
 		if !isState {

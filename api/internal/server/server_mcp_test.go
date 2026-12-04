@@ -20,6 +20,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	"github.com/razorpay/slashdocs/api/internal/server"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 var expectedMCPTools = []string{
@@ -664,7 +665,7 @@ func TestMCPToolPermissionsAndConcurrentVersionConflict(t *testing.T) {
 			t.Fatalf("seed user %s: %v", p.ID, err)
 		}
 	}
-	document, version, err := e.store.CreateDocument(context.Background(), fixtureOwner, "MCP permissions", "", []byte("<html><body>permission text</body></html>"))
+	document, version, err := e.store.CreateDocument(context.Background(), fixtureOwner, "MCP permissions", "", render.HTML, []byte("<html><body>permission text</body></html>"))
 	if err != nil {
 		t.Fatalf("create permission document: %v", err)
 	}
@@ -732,7 +733,7 @@ func TestMCPToolPermissionsAndConcurrentVersionConflict(t *testing.T) {
 func TestMCPCommentAuthorNeedsCurrentDocumentAccess(t *testing.T) {
 	e := newMCPOAuthTestEnv(t)
 	ctx := context.Background()
-	doc, version, err := e.store.CreateDocument(ctx, fixtureOwner, "private", "", []byte("<p>test</p>"))
+	doc, version, err := e.store.CreateDocument(ctx, fixtureOwner, "private", "", render.HTML, []byte("<p>test</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	dbsqlc "github.com/razorpay/slashdocs/api/internal/db/sqlc"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -599,16 +600,16 @@ func (s *Store) sealOf(ctx context.Context, q *dbsqlc.Queries, doc live, state l
 	// Each seal has its own blob. Two writes can make the seal of one
 	// version at the same time, and the one that does not apply its seal
 	// deletes its blob.
-	return s.content(ctx, fmt.Sprintf("%s%s.%s.html", documentBlobPrefix(doc.id), doc.version.ID, newID("seal")), state.source, summary)
+	return s.content(ctx, doc, fmt.Sprintf("%s%s.%s.html", documentBlobPrefix(doc.id), doc.version.ID, newID("seal")), state.source, summary)
 }
 
-// content writes html, the content of a version, to the blob key, and makes
-// the rest of its seal.
-func (s *Store) content(ctx context.Context, key string, html []byte, summary string) (sealing, error) {
+// content writes html, the content of a version of doc, to the blob key, and
+// makes the rest of its seal.
+func (s *Store) content(ctx context.Context, doc live, key string, html []byte, summary string) (sealing, error) {
 	if err := s.blobs.Put(ctx, key, htmlContentType, html); err != nil {
 		return sealing{}, err
 	}
-	return sealing{key: key, sha: sha(html), searchText: searchText(html), summary: validText(summary)}, nil
+	return sealing{key: key, sha: sha(html), searchText: searchText(render.Format(doc.version.Format).Page(html)), summary: validText(summary)}, nil
 }
 
 // abandon deletes the blobs of seals that no version holds.
@@ -1266,7 +1267,7 @@ func (s *Store) sealsOf(ctx context.Context, q *dbsqlc.Queries, doc live, state 
 	if summary == "" {
 		summary = textedit.ChangeSummary(state.source, c.html)
 	}
-	made, err = s.content(ctx, versionBlobKey(doc.id, id), c.html, summary)
+	made, err = s.content(ctx, doc, versionBlobKey(doc.id, id), c.html, summary)
 	return closed, made, err
 }
 

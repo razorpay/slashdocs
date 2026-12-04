@@ -22,6 +22,9 @@ export type Document = {
   title: string;
   owner?: Principal;
   current_version_id?: string;
+  // The language of the source: html, or another format, such as markdown,
+  // which the server shows as a page.
+  format?: string;
   // The sequence number of the live document: each operation on it gets the
   // next one.
   seq?: number;
@@ -295,9 +298,18 @@ export type Pin = {
   resource_type: "document" | "folder";
   resource_id: string;
 };
+// A person as the scripts of a document see them: no email.
+export type DocumentPerson = {
+  id: string;
+  name?: string;
+  picture_url?: string;
+  role?: "viewer" | "commenter" | "editor" | "owner";
+};
 export type DocumentKVSnapshot = {
   revision: number;
   items: Record<string, unknown>;
+  meta?: Record<string, { updated_at: string; updated_by?: DocumentPerson }>;
+  reader?: DocumentPerson | null;
 };
 export type DocumentKVChange = {
   key: string;

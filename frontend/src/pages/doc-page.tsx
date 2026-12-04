@@ -218,10 +218,13 @@ export function DocumentPage() {
   const previewing = !!queryVersion && queryVersion !== latest;
   const role = useDocumentRole(id, doc.data?.owner, me.data?.principal);
   const canEdit = role.canEdit && !previewing;
+  // A source that is not HTML is a page that the server makes: editors
+  // change its source, and do not type in the page.
+  const html = (doc.data?.format ?? "html") === "html";
   // Each document opens in Comment mode, and so does each preview that the
   // reader goes to. An editor turns on Edit mode to type in the document.
   const [editingIn, setEditingIn] = useState<string>();
-  const editing = canEdit && editingIn === id;
+  const editing = canEdit && html && editingIn === id;
   const setEditing = useCallback(
     (on: boolean) => setEditingIn(on ? id : undefined),
     [id],
@@ -384,6 +387,7 @@ export function DocumentPage() {
       madeBy={madeBy}
       shownSeq={shownSeq}
       live={!previewing}
+      html={html}
       holdUpdate={setUpdate}
       bar={(controls) => (
         <DocBar

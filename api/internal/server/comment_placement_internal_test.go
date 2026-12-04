@@ -7,6 +7,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // The anchors below are what the viewer's describeAnchor records for these
@@ -253,14 +254,14 @@ func TestFollowText(t *testing.T) {
 
 func TestPlacementDocsKeepTheNewestStates(t *testing.T) {
 	docs := &placementDocs{docs: map[string]*placementDoc{}}
-	first := docs.get("ver_1@1", []byte("<p>a</p>"))
-	if docs.get("ver_1@1", []byte("<p>other</p>")) != first {
+	first := docs.get("ver_1@1", render.HTML, []byte("<p>a</p>"))
+	if docs.get("ver_1@1", render.HTML, []byte("<p>other</p>")) != first {
 		t.Fatal("a state got a second doc, want the first one again")
 	}
 	for i := range placementCacheSize {
-		docs.get(fmt.Sprintf("ver_2@%d", i), []byte("<p>b</p>"))
+		docs.get(fmt.Sprintf("ver_2@%d", i), render.HTML, []byte("<p>b</p>"))
 	}
-	if docs.get("ver_1@1", []byte("<p>a</p>")) == first || len(docs.docs) != placementCacheSize {
+	if docs.get("ver_1@1", render.HTML, []byte("<p>a</p>")) == first || len(docs.docs) != placementCacheSize {
 		t.Fatalf("docs = %d, want the oldest state gone and %d kept", len(docs.docs), placementCacheSize)
 	}
 }

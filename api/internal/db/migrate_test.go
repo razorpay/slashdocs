@@ -96,8 +96,8 @@ func TestCommentMentionMigrationsSplitTriggerFromLegacyCleanup(t *testing.T) {
 	}
 	assertMentionMigrationObjects(t, database)
 	version, err := goose.GetDBVersion(database)
-	if err != nil || version != 49 {
-		t.Fatalf("migration version = %d, %v; want 49", version, err)
+	if err != nil || version != 50 {
+		t.Fatalf("migration version = %d, %v; want 50", version, err)
 	}
 
 	// The cleanup cannot reconstruct markers, so migration 19's Down is a
@@ -175,7 +175,7 @@ func TestCommentReadsMigration(t *testing.T) {
 	}
 }
 
-// Migrations 47 to 49 change no row. A document that was there has no
+// Migrations 48 to 50 change no row. A document that was there has no
 // expiry, so the server keeps it. Down removes what Up made, and a second
 // Up works.
 func TestDocumentExpiryMigration(t *testing.T) {
@@ -189,7 +189,7 @@ func TestDocumentExpiryMigration(t *testing.T) {
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.DownTo(database, "migrations", 46); err != nil {
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
@@ -236,11 +236,11 @@ func TestDocumentExpiryMigration(t *testing.T) {
 	}
 	hasColumn := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'documents' AND column_name = 'expires_at'`
 	if got := present(); len(got) != 0 || count(hasColumn) != 0 {
-		t.Fatalf("at version 46 the database has %q and %d expiry columns", got, count(hasColumn))
+		t.Fatalf("at version 47 the database has %q and %d expiry columns", got, count(hasColumn))
 	}
 	for range 2 {
 		if err := aidb.Migrate(databaseURL); err != nil {
-			t.Fatalf("migrate to 49 on a document that exists: %v", err)
+			t.Fatalf("migrate to 50 on a document that exists: %v", err)
 		}
 		if got := present(); len(got) != len(made) {
 			t.Fatalf("after Up the database has %q, want %q", got, made)
@@ -253,8 +253,8 @@ func TestDocumentExpiryMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		setMigrationTestFS(t)
-		if err := goose.DownTo(database, "migrations", 46); err != nil {
-			t.Fatalf("down migrations 49 to 47: %v", err)
+		if err := goose.DownTo(database, "migrations", 47); err != nil {
+			t.Fatalf("down migrations 50 to 48: %v", err)
 		}
 		if got := present(); len(got) != 0 || count(hasColumn) != 0 {
 			t.Fatalf("after Down the database has %q and %d expiry columns", got, count(hasColumn))
@@ -278,7 +278,7 @@ func TestServersThatStartAtTheSameTimeAllMigrate(t *testing.T) {
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.DownTo(database, "migrations", 46); err != nil {
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
 		t.Fatal(err)
 	}
 	// Migrate sets the embedded migrations again. It does so before it runs
@@ -288,7 +288,7 @@ func TestServersThatStartAtTheSameTimeAllMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	setMigrationTestFS(t)
-	if err := goose.DownTo(database, "migrations", 46); err != nil {
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
 		t.Fatal(err)
 	}
 	const servers = 4
@@ -302,8 +302,8 @@ func TestServersThatStartAtTheSameTimeAllMigrate(t *testing.T) {
 		}
 	}
 	version, err := goose.GetDBVersion(database)
-	if err != nil || version != 49 {
-		t.Fatalf("migration version = %d, %v; want 49", version, err)
+	if err != nil || version != 50 {
+		t.Fatalf("migration version = %d, %v; want 50", version, err)
 	}
 	var invalid int
 	if err := database.QueryRow(`SELECT count(*) FROM pg_index WHERE NOT indisvalid`).Scan(&invalid); err != nil || invalid != 0 {

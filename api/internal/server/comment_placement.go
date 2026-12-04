@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // minContextScoreForAmbiguousQuote is the least prefix/suffix agreement that
@@ -67,7 +68,7 @@ type placementDocs struct {
 	docs map[string]*placementDoc
 }
 
-func (p *placementDocs) get(key string, placementHTML []byte) *placementDoc {
+func (p *placementDocs) get(key string, format render.Format, source []byte) *placementDoc {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if doc, ok := p.docs[key]; ok {
@@ -77,15 +78,16 @@ func (p *placementDocs) get(key string, placementHTML []byte) *placementDoc {
 		delete(p.docs, p.keys[0])
 		p.keys = p.keys[1:]
 	}
-	doc := newPlacementDoc(placementHTML)
+	doc := newPlacementDoc(format.Page(source))
 	p.keys = append(p.keys, key)
 	p.docs[key] = doc
 	return doc
 }
 
-// placementOf gives the placement doc of the version as it is now. It is nil
-// when the version is unknown or has no content: comments are then attached.
-func (h handlers) placementOf(ctx context.Context, versionID string) *placementDoc {
+// placementOf gives the placement doc of the version as it is now, whose
+// source is in the format. It is nil when the version is unknown or has no
+// content: comments are then attached.
+func (h handlers) placementOf(ctx context.Context, format render.Format, versionID string) *placementDoc {
 	if versionID == "" {
 		return nil
 	}
@@ -93,7 +95,7 @@ func (h handlers) placementOf(ctx context.Context, versionID string) *placementD
 	if err != nil {
 		return nil
 	}
-	return h.deps.placements.get(fmt.Sprintf("%s@%d", versionID, seq), placementHTML)
+	return h.deps.placements.get(fmt.Sprintf("%s@%d", versionID, seq), format, placementHTML)
 }
 
 // elementTargets returns the data-slashdocs-target values and ids of the

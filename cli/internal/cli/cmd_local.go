@@ -519,7 +519,7 @@ func localSite(store *localDocs, app fs.FS, info localInfo) http.Handler {
 	// open as they are.
 	site.HandleFunc("GET /{path...}", func(w http.ResponseWriter, r *http.Request) {
 		p := cleanLocal(r.PathValue("path"))
-		if st, err := fs.Stat(docs, first(p, ".")); err == nil && !st.IsDir() && !isHTML(p) {
+		if st, err := fs.Stat(docs, first(p, ".")); err == nil && !st.IsDir() && !isDocument(p) {
 			//nolint:gosec // G710: rawURL is always a path on this server.
 			http.Redirect(w, r, rawURL(p), http.StatusFound)
 			return
@@ -574,7 +574,7 @@ func localRenders(docs fs.FS, info localInfo, token func(doc string) string) *ht
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		//nolint:gosec // G705: the document is untrusted by design. It runs in a sandboxed frame on this render origin.
-		_, _ = w.Write(docrender.Wrap(b, info.URL))
+		_, _ = w.Write(docrender.Wrap(documentPage(doc, b), info.URL))
 	})
 	renders.HandleFunc("GET /_/info", func(w http.ResponseWriter, _ *http.Request) { writeLocalJSON(w, info) })
 	renders.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -608,7 +608,7 @@ func getLocalEntry(docs fs.FS, p string) (localEntry, error) {
 	switch {
 	case st.IsDir():
 		e.Entries, err = listLocal(docs, p)
-	case isHTML(p):
+	case isDocument(p):
 		var b []byte
 		b, err = fs.ReadFile(docs, p)
 		e.Raw, e.Version = rawURL(p), localVersion(b)
@@ -640,7 +640,7 @@ func listLocal(docs fs.FS, dir string) ([]localEntry, error) {
 	entries := []localEntry{}
 	for _, de := range des {
 		p := path.Join(dir, de.Name())
-		if strings.HasPrefix(de.Name(), ".") || !de.IsDir() && !isHTML(p) {
+		if strings.HasPrefix(de.Name(), ".") || !de.IsDir() && !isDocument(p) {
 			continue
 		}
 		if st, err := de.Info(); err == nil {
@@ -692,7 +692,15 @@ func htmlTitle(docs fs.FS, p string) string {
 	return strings.TrimSuffix(path.Base(p), path.Ext(p))
 }
 
-func isHTML(p string) bool {
-	ext := strings.ToLower(path.Ext(p))
-	return ext == ".html" || ext == ".htm"
+// isDocument says whether the file at p is a document: HTML, or a source in
+// another format that is not code, such as Markdown.
+func isDocument(p string) bool {
+	f, ok := docrender.FormatOfFile(p)
+	return ok && !f.Code()
+}
+
+// documentPage returns the page that shows the document at p.
+func documentPage(p string, source []byte) []byte {
+	f, _ := docrender.FormatOfFile(p)
+	return f.Page(source)
 }

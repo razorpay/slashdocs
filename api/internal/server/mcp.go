@@ -274,7 +274,9 @@ func (a mcpAPIAdapter) multipartResponse(ctx context.Context, target string, fie
 			return mcpAPIResponse{}, fmt.Errorf("could not encode request: %w", err)
 		}
 	}
-	file, err := writer.CreateFormFile("file", "document.html")
+	// The source has no extension: the format field, or the format of the
+	// document, says what it is.
+	file, err := writer.CreateFormFile("file", "document")
 	if err != nil {
 		return mcpAPIResponse{}, fmt.Errorf("could not encode request: %w", err)
 	}

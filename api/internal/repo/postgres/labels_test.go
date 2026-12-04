@@ -7,13 +7,14 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func TestDocumentLabelsReplaceAndFilter(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "label_owner", Email: "labels@example.com"}
-	doc, _, err := store.CreateDocument(ctx, owner, "Labelled", "", []byte("<html></html>"))
+	doc, _, err := store.CreateDocument(ctx, owner, "Labelled", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestDocumentLabelsReplaceAndFilter(t *testing.T) {
 		t.Fatalf("documents by label = %+v, %v", docs, err)
 	}
 
-	unlabelled, _, err := store.CreateDocument(ctx, owner, "Unlabelled", "", []byte("<html></html>"))
+	unlabelled, _, err := store.CreateDocument(ctx, owner, "Unlabelled", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

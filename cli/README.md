@@ -41,7 +41,7 @@ slashdocs docs list 'incident author:alice@example.com labels:api,review in:"Pro
 slashdocs docs list 'author:/@example\.com$/ labels:/^api-/'
 slashdocs docs labels set doc_123 api review-ready
 slashdocs docs labels list doc_123
-slashdocs docs pull doc_123 --out report.html
+slashdocs docs pull doc_123 --out report.html   # notes.md for a Markdown document
 slashdocs docs comments list doc_123 --json > review.json
 # edit report.html
 slashdocs docs push doc_123 report.html --summary "Address review comments"

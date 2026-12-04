@@ -100,8 +100,8 @@ func (s *localDocs) listDocuments(r *http.Request) (any, error) {
 	return map[string]any{"items": items[min(offset, end):end], "has_more": end < len(items)}, err
 }
 
-// walkLocalDocs calls visit for each document of the folder: each HTML file
-// that is not hidden and not in a hidden folder, such as .git or the trash.
+// walkLocalDocs calls visit for each document of the folder: each file of a
+// document format that is not hidden and not in a hidden folder, such as .git or the trash.
 func walkLocalDocs(docs fs.FS, visit func(doc string) error) error {
 	return fs.WalkDir(docs, ".", func(p string, de fs.DirEntry, err error) error {
 		switch {
@@ -112,7 +112,7 @@ func walkLocalDocs(docs fs.FS, visit func(doc string) error) error {
 				return fs.SkipDir
 			}
 			return nil
-		case de.IsDir() || !isHTML(p):
+		case de.IsDir() || !isDocument(p):
 			return nil
 		}
 		return visit(p)
@@ -145,8 +145,16 @@ func (s *localDocs) createDocument(r *http.Request) (any, error) {
 		return nil, err
 	}
 	file := path.Base(cleanLocal(name))
-	if !isHTML(file) || strings.HasPrefix(file, ".") {
-		return nil, localError{http.StatusBadRequest, "the file name must end in .html"}
+	// Stdin has no extension: the format gives it one, or HTML.
+	if path.Ext(file) == "" {
+		format, ok := docrender.ParseFormat(r.FormValue("format"))
+		if !ok {
+			format = docrender.HTML
+		}
+		file += "." + format.Ext()
+	}
+	if !isDocument(file) || strings.HasPrefix(file, ".") {
+		return nil, localError{http.StatusBadRequest, "the file name must end in .html, .md or the extension of another document format"}
 	}
 	// A folder ID is the path of the folder.
 	doc := path.Join(cleanLocal(r.FormValue("folder_id")), file)
@@ -314,7 +322,7 @@ func (s *localDocs) headings(r *http.Request, doc string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	headings, err := docrender.Headings(b)
+	headings, err := docrender.Headings(documentPage(doc, b))
 	type heading struct {
 		docrender.Heading
 		URL string `json:"url"`

@@ -61,7 +61,7 @@ func (h handlers) documentHeadings(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
-	headings, err := render.Headings(raw)
+	headings, err := render.Headings(d.Format.Page(raw))
 	if err != nil {
 		internalErr(c, err)
 		return

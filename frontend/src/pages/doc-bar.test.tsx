@@ -67,6 +67,7 @@ const mockDocContext: DocContextValue = {
   typists: [],
   madeBy: () => undefined,
   live: true,
+  html: true,
   holdUpdate: vi.fn(),
   showUpdate: vi.fn(),
   anchorOf: vi.fn(async () => undefined),
@@ -259,7 +260,7 @@ describe("DocBar More menu and small-screen reachable dialogs", () => {
     renderDocBar();
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Replace with an HTML file" }),
+      await screen.findByRole("menuitem", { name: "Replace with a file" }),
     );
     const dialog = await screen.findByRole("dialog");
     // Other people type while the form is open, and the page follows them.
@@ -521,6 +522,15 @@ describe("DocBar More menu and small-screen reachable dialogs", () => {
       "focus-visible:outline-none",
     );
     expect(screen.queryByRole("textbox", { name: "Document title" })).toBeNull();
+  });
+
+  it("lets an editor replace the file, as the server does", async () => {
+    const user = userEvent.setup();
+    renderDocBar(true, [], [], "editor");
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Replace with a file" }),
+    ).not.toHaveAttribute("aria-disabled");
   });
 
   it("tells an editor why the More menu cannot rename", async () => {

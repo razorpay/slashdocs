@@ -8,6 +8,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 // The read marks of a service account work as a user's do, and a mark only
@@ -16,7 +17,7 @@ func TestPostgresCommentReads(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 	owner := auth.Principal{Type: auth.PrincipalUser, ID: "usr_reads_owner", Email: "reads@example.com", Name: "Reads Owner"}
-	doc, ver, err := store.CreateDocument(ctx, owner, "Reads", "", []byte("<html>reads</html>"))
+	doc, ver, err := store.CreateDocument(ctx, owner, "Reads", "", render.HTML, []byte("<html>reads</html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

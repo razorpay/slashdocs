@@ -15,6 +15,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/googlegroups"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	"github.com/razorpay/slashdocs/api/internal/server"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 const testShell = `<!doctype html><html><head><title>slashdocs</title></head><body><div id="root"></div></body></html>`
@@ -48,10 +49,13 @@ func assertContains(t *testing.T, body string, want ...string) {
 	}
 }
 
-func assertGenericShell(t *testing.T, rr *httptest.ResponseRecorder) {
+// assertLockedDocumentHead asserts that a document page names no document.
+func assertLockedDocumentHead(t *testing.T, rr *httptest.ResponseRecorder) {
 	t.Helper()
-	if rr.Body.String() != testShell {
-		t.Errorf("want the generic shell, got:\n%s", rr.Body.String())
+	body := rr.Body.String()
+	assertContains(t, body, "<title>slashdocs</title>", `<meta property="og:title" content="slashdocs document" />`)
+	if strings.Contains(body, "fixture") {
+		t.Errorf("the page names the document:\n%s", body)
 	}
 }
 
@@ -72,7 +76,8 @@ func TestDocumentPageHeadForReader(t *testing.T) {
 		`<meta name="description" content="By Owner · Updated `,
 		`<meta property="og:title" content="fixture" />`,
 		`<meta property="og:url" content="https://docs.example/app/d/`+e.doc.ID+`" />`,
-		`<meta name="twitter:card" content="summary" />`,
+		`<meta property="og:image" content="https://docs.example/link-preview.png" />`,
+		`<meta name="twitter:card" content="summary_large_image" />`,
 	)
 	assertPrivateNoCache(t, rr)
 }
@@ -80,14 +85,15 @@ func TestDocumentPageHeadForReader(t *testing.T) {
 func TestDocumentPageHeadUsesAnExcerpt(t *testing.T) {
 	e := newShellTestEnv(t, server.Config{Environment: "test"})
 	doc, _, err := e.store.CreateDocument(context.Background(), fixtureOwner, "Launch plan", "",
-		[]byte("<html><body><h1>Launch plan</h1><p>We ship on Friday.</p></body></html>"))
+		render.HTML, []byte("<html><body><h1>Launch plan</h1><p>We ship on Friday.</p></body></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := getPage(t, e.h, "/app/d/"+doc.ID, &fixtureOwner).Body.String()
 	assertContains(t, body, `<meta name="description" content="We ship on Friday." />`)
-	if strings.Contains(body, "og:url") {
-		t.Error("og:url without an app origin")
+	assertContains(t, body, `<meta name="twitter:card" content="summary" />`)
+	if strings.Contains(body, "og:url") || strings.Contains(body, "og:image") {
+		t.Error("og:url or og:image without an app origin")
 	}
 }
 
@@ -139,7 +145,7 @@ func TestDocumentPageHeadUsesCachedGroupMemberships(t *testing.T) {
 	assertStatus(t, rr, http.StatusCreated)
 
 	directory.blocked.Store(true)
-	assertGenericShell(t, getPage(t, e.h, "/app/d/"+e.doc.ID, &fixtureStranger))
+	assertLockedDocumentHead(t, getPage(t, e.h, "/app/d/"+e.doc.ID, &fixtureStranger))
 	// Access that does not come from a group needs no memberships.
 	for _, p := range []*auth.Principal{&fixtureOwner, &fixtureViewer} {
 		assertContains(t, getPage(t, e.h, "/app/d/"+e.doc.ID, p).Body.String(), "<title>fixture · slashdocs</title>")
@@ -152,12 +158,12 @@ func TestDocumentPageHeadUsesCachedGroupMemberships(t *testing.T) {
 
 // A CLI or an agent with an expired token must not read a document as
 // anonymous. The page stays generic for it, as the API refuses it.
-func TestDocumentPageKeepsTheGenericShellForAnInvalidBearerToken(t *testing.T) {
+func TestDocumentPageNamesNoDocumentForAnInvalidBearerToken(t *testing.T) {
 	e := newShellTestEnv(t, server.Config{Environment: "test"})
 	e.shareWithAnyone("viewer")
 	rr := do(t, e.h, http.MethodGet, "/app/d/"+e.doc.ID, "", map[string]string{"Authorization": "Bearer expired"})
 	assertStatus(t, rr, http.StatusOK)
-	assertGenericShell(t, rr)
+	assertLockedDocumentHead(t, rr)
 }
 
 func TestDocumentPageHeadEscapesTheTitle(t *testing.T) {
@@ -199,7 +205,7 @@ func TestDocumentPageHeadRecordsNothing(t *testing.T) {
 	}
 }
 
-func TestDocumentPageKeepsTheGenericShell(t *testing.T) {
+func TestDocumentPageNamesNoDocument(t *testing.T) {
 	public := server.Config{Environment: "test"}
 	org := server.Config{Environment: "test", Deployment: server.DeploymentOrg, OrgName: "Acme"}
 	for _, tc := range []struct {
@@ -220,16 +226,24 @@ func TestDocumentPageKeepsTheGenericShell(t *testing.T) {
 				e.shareWithAnyone("viewer")
 			}
 			rr := getPage(t, e.h, "/app/d/"+cmp.Or(tc.doc, e.doc.ID), tc.caller)
-			assertGenericShell(t, rr)
+			assertLockedDocumentHead(t, rr)
 			assertPrivateNoCache(t, rr)
 		})
 	}
 }
 
-func TestOtherPagesKeepTheGenericShell(t *testing.T) {
-	e := newShellTestEnv(t, server.Config{Environment: "test"})
+func TestOtherPagesGetTheAppHead(t *testing.T) {
+	e := newShellTestEnv(t, server.Config{Environment: "test", AppOrigin: "https://docs.example"})
 	for _, path := range []string{"/app/documents", "/app/d/" + e.doc.ID + "/extra", "/"} {
-		assertGenericShell(t, getPage(t, e.h, path, &fixtureOwner))
+		body := getPage(t, e.h, path, &fixtureOwner).Body.String()
+		assertContains(t, body,
+			"<title>slashdocs</title>",
+			`<meta property="og:title" content="slashdocs" />`,
+			`<meta property="og:image" content="https://docs.example/link-preview.png" />`,
+		)
+		if strings.Contains(body, "fixture") || strings.Contains(body, "og:url") {
+			t.Errorf("%s: the page names a document:\n%s", path, body)
+		}
 	}
 }
 
@@ -243,7 +257,7 @@ func (slowRoleRepo) RoleForDocument(ctx context.Context, _ auth.Principal, _ str
 
 // The page of the web app must load when the database is slow or down. The
 // app then reports the problem itself.
-func TestDocumentPageServesTheGenericShellWhenTheDatabaseIsSlow(t *testing.T) {
+func TestDocumentPageNamesNoDocumentWhenTheDatabaseIsSlow(t *testing.T) {
 	e := newShellTestEnv(t, server.Config{Environment: "test"})
 	h := server.New(server.Config{Environment: "test"},
 		server.WithRepository(slowRoleRepo{e.store}),
@@ -255,5 +269,5 @@ func TestDocumentPageServesTheGenericShellWhenTheDatabaseIsSlow(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Errorf("the page took %s", elapsed)
 	}
-	assertGenericShell(t, rr)
+	assertLockedDocumentHead(t, rr)
 }

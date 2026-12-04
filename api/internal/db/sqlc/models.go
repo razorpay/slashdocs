@@ -152,6 +152,7 @@ type Document struct {
 	ParentFolderID      pgtype.Text
 	SearchVector        interface{}
 	Seq                 int64
+	Format              string
 	ExpiresAt           pgtype.Timestamptz
 	ExpiryEditorChanges int16
 }

@@ -108,7 +108,7 @@ describe("dialogs launched from a dropdown menu", () => {
       />,
     );
 
-    const dialog = await openFromMenuAndBlurWindow(user, "Upload an HTML file");
+    const dialog = await openFromMenuAndBlurWindow(user, "Upload a file");
     const upload = screen.getByRole("button", { name: "Upload" });
     expect(upload).toBeDisabled();
     await chooseFile(user, dialog);
@@ -145,7 +145,7 @@ describe("dialogs launched from a dropdown menu", () => {
       />,
     );
 
-    const dialog = await openFromMenuAndBlurWindow(user, "Replace with an HTML file");
+    const dialog = await openFromMenuAndBlurWindow(user, "Replace with a file");
     await user.type(screen.getByPlaceholderText("Change summary"), "Fix typo");
     await chooseFile(user, dialog);
     await user.click(screen.getByRole("button", { name: "Upload" }));
@@ -187,7 +187,7 @@ describe("dialogs launched from a dropdown menu", () => {
       />,
     );
 
-    const dialog = await openFromMenuAndBlurWindow(user, "Replace with an HTML file");
+    const dialog = await openFromMenuAndBlurWindow(user, "Replace with a file");
     await chooseFile(user, dialog);
     await user.click(screen.getByRole("button", { name: "Upload" }));
 
@@ -233,7 +233,7 @@ describe("dialogs launched from a dropdown menu", () => {
         />,
       );
 
-      const dialog = await openFromMenuAndBlurWindow(user, "Replace with an HTML file");
+      const dialog = await openFromMenuAndBlurWindow(user, "Replace with a file");
       await chooseFile(user, dialog);
       await user.click(screen.getByRole("button", { name: "Upload" }));
 

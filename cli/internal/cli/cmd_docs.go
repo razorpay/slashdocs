@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/razorpay/slashdocs/internal/expiry"
+	docrender "github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -218,8 +220,8 @@ func normalizedLabelArgs(args []string) ([]string, error) {
 }
 
 func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
-	var title, folderID, ttl string
-	cmd := &cobra.Command{Use: "create <file>", Short: "Create a document from an HTML file", Long: "Create a document from a single self-contained HTML file.\n\nWith --folder-id, the document is in the folder from the start. Use 'slashdocs docs labels set' to label it.\n\nThe server keeps a document until its owner deletes it. With --ttl, the server deletes the document after that period, with its history and comments, and this cannot be undone. Use it for a document that is needed for a short time. " + ttlHelp + "\n\nThe sharing default for new documents is controlled by the server. Set SLASHDOCS_DEFAULT_DOC_PERMISSION to viewer, commenter, editor, or private to override it per-user; private keeps new documents private.\n\nRun 'slashdocs guidelines' for authoring rules (single-file, base64 images, reader theme).", Example: "  slashdocs docs create report.html --title 'Report'\n  slashdocs docs create report.html --title 'Report' --folder-id fld_123\n  slashdocs docs create notes.html --title 'Scratch' --ttl 7d", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	var title, folderID, format, ttl string
+	cmd := &cobra.Command{Use: "create <file>", Short: "Create a document from an HTML, Markdown or other file", Long: "Create a document from a single self-contained HTML file, or from a file in another format: Markdown (.md), MDX (.mdx), text (.txt), CSV (.csv), TSV (.tsv), a Jupyter notebook (.ipynb), or code, such as .py. slashdocs shows a source that is not HTML as a styled page, and keeps the source as it is: pull and push it like HTML. The file extension gives the format, and --format overrides it, as for stdin.\n\nWith --folder-id, the document is in the folder from the start. Use 'slashdocs docs labels set' to label it.\n\nThe server keeps a document until its owner deletes it. With --ttl, the server deletes the document after that period, with its history and comments, and this cannot be undone. Use it for a document that is needed for a short time. " + ttlHelp + "\n\nThe sharing default for new documents is controlled by the server. Set SLASHDOCS_DEFAULT_DOC_PERMISSION to viewer, commenter, editor, or private to override it per-user; private keeps new documents private.\n\nRun 'slashdocs guidelines' for authoring rules (single-file, base64 images, reader theme).", Example: "  slashdocs docs create report.html --title 'Report'\n  slashdocs docs create notes.md --title 'Notes' --folder-id fld_123\n  cat plan.md | slashdocs docs create - --format markdown --title 'Plan'\n  slashdocs docs create notes.html --title 'Scratch' --ttl 7d", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		perm, err := defaultDocPermission()
 		if err != nil {
 			return err
@@ -233,7 +235,7 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 			return err
 		}
 		if title == "" {
-			title = fn
+			title = defaultTitle(fn, format, data)
 		}
 		cl, err := client(g)
 		if err != nil {
@@ -242,7 +244,7 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 		if err := requireExpiry(cl, expires); err != nil {
 			return err
 		}
-		fields := map[string]string{"title": title, "folder_id": folderID}
+		fields := map[string]string{"title": title, "folder_id": folderID, "format": format}
 		if perm != "" {
 			fields["default_permission"] = perm
 		}
@@ -269,8 +271,9 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 		}
 		return reportCreatedExpiry(out, g, created.ID, created.ExpiresAt)
 	}}
-	cmd.Flags().StringVar(&title, "title", "", "document title (defaults to the file name)")
+	cmd.Flags().StringVar(&title, "title", "", "document title (defaults to the title of a Markdown source, or the file name)")
 	cmd.Flags().StringVar(&folderID, "folder-id", "", "folder for the document (defaults to the root)")
+	cmd.Flags().StringVar(&format, "format", "", "format of the file: html, markdown, mdx, text, csv, tsv, notebook, or a programming language (defaults to the format of the file extension)")
 	cmd.Flags().StringVar(&ttl, "ttl", "", "delete the document after this period, such as 7d or 3mo (the default keeps it)")
 	return cmd
 }
@@ -352,6 +355,21 @@ func expiryTime(expiresAt string) string {
 		return expiresAt
 	}
 	return at.Local().Format("2 Jan 2006 15:04 MST") + ", which is in " + expiry.In(time.Until(at))
+}
+
+// defaultTitle returns the title of a new document. HTML sends the file
+// name, from which slashdocs local knows to read the <title>. Another
+// format gives the title of a Markdown source, or else the file name
+// without its extension.
+func defaultTitle(name, format string, source []byte) string {
+	f, ok := docrender.ParseFormat(format)
+	if !ok {
+		f, _ = docrender.FormatOfFile(name)
+	}
+	if f == docrender.HTML {
+		return name
+	}
+	return cmp.Or(f.Title(source), strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)))
 }
 
 // defaultDocPermission reads the per-user sharing override sent with document
@@ -667,7 +685,7 @@ func docVersionCmd(g *globals, out io.Writer, use, method, tmpl string) *cobra.C
 
 func pullCmd(g *globals, out io.Writer) *cobra.Command {
 	var ver, outp string
-	cmd := &cobra.Command{Use: "pull <doc_id>", Short: "Download a document HTML version", Long: "Download the HTML of a document version, the current one by default.\n\nWith --out, the CLI records the version and the seq of the HTML as the base of that file. A push of the file sends them, so the server keeps the edits that other people make after the pull.", Example: "  slashdocs docs pull doc_123 --out report.html\n  slashdocs docs pull doc_123 --version ver_123", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "pull <doc_id>", Short: "Download the source of a document version", Long: "Download the source of a document version, the current one by default: HTML, or the Markdown, CSV or other file of a document in another format. Give --out the extension of that format, such as notes.md: a push of a file of another format is refused, though code may change its language.\n\nWith --out, the CLI records the version and the seq of the source as the base of that file. A push of the file sends them, so the server keeps the edits that other people make after the pull.", Example: "  slashdocs docs pull doc_123 --out report.html\n  slashdocs docs pull doc_456 --out notes.md\n  slashdocs docs pull doc_123 --version ver_123", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		cl, err := client(g)
 		if err != nil {
 			return err

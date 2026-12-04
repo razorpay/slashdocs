@@ -239,13 +239,13 @@ function DocumentPage({ doc }: { doc: Doc }) {
               variant="chrome"
               size="icon-sm"
               className="shrink-0"
-              tooltip="Open raw HTML"
+              tooltip="Open raw file"
             >
               <a
                 href={doc.raw}
                 target="_blank"
                 rel="noreferrer"
-                aria-label="Open raw HTML"
+                aria-label="Open raw file"
               >
                 <ExternalLink className="size-4" />
               </a>

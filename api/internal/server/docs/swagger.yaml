@@ -119,6 +119,12 @@ definitions:
           expiry: MaxExpiryEditorChanges after a change of the owner. Only a read
           of one document that has an expiry carries it.
         type: integer
+      format:
+        description: |-
+          Format is the language of the source of the document. Lists do not
+          set it.
+        example: markdown
+        type: string
       id:
         type: string
       labels:
@@ -1482,11 +1488,18 @@ paths:
         name: title
         required: true
         type: string
-      - description: Single-file HTML
+      - description: 'The source of the document: single-file HTML, or a file in another
+          format'
         in: formData
         name: file
         required: true
         type: file
+      - description: 'The format of the source, for good: html, markdown, mdx, text,
+          csv, tsv, notebook, or a programming language such as go. The default is
+          the format of the file name, and html for a name of no known format.'
+        in: formData
+        name: format
+        type: string
       - description: The folder for the document. The caller needs editor on it. The
           default is the root.
         in: formData
@@ -2599,11 +2612,11 @@ paths:
       - versions
   /v1/documents/{id}/versions/{version_id}/html:
     get:
-      description: 'Gives the content of the version. For the open version that is
-        the live document, and no read seals a version. The header X-Slashdocs-Seq
-        has the seq of the HTML: send it as base_seq with a push that was made from
-        this HTML. With seq, gives the source at that seq. The response is 409 stale
-        for a seq that the version can no longer give.'
+      description: 'Gives the source of the version, in the format of the document.
+        For the open version that is the live document, and no read seals a version.
+        The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with
+        a push that was made from this HTML. With seq, gives the source at that seq.
+        The response is 409 stale for a seq that the version can no longer give.'
       parameters:
       - description: Document ID
         in: path

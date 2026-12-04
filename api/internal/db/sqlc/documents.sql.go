@@ -38,7 +38,7 @@ const getDocument = `-- name: GetDocument :one
 SELECT d.id,d.title,d.current_version_id,d.seq,d.owner_type,d.owner_id,
        COALESCE(u.email,'') AS owner_email,
        COALESCE(u.name,sa.name,'') AS owner_name,
-       COALESCE(d.parent_folder_id,'') AS parent_folder_id,
+       COALESCE(d.parent_folder_id,'') AS parent_folder_id, d.format,
        d.expires_at,
        d.expiry_editor_changes
 FROM documents d
@@ -59,6 +59,7 @@ type GetDocumentRow struct {
 	OwnerEmail          string
 	OwnerName           string
 	ParentFolderID      string
+	Format              string
 	ExpiresAt           pgtype.Timestamptz
 	ExpiryEditorChanges int16
 }
@@ -77,6 +78,7 @@ func (q *Queries) GetDocument(ctx context.Context, id string) (GetDocumentRow, e
 		&i.OwnerEmail,
 		&i.OwnerName,
 		&i.ParentFolderID,
+		&i.Format,
 		&i.ExpiresAt,
 		&i.ExpiryEditorChanges,
 	)
@@ -119,8 +121,8 @@ func (q *Queries) IndexDocuments(ctx context.Context, rowLimit int32) (int64, er
 }
 
 const insertDocument = `-- name: InsertDocument :exec
-INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq,expires_at)
-VALUES($1,$2,$3,$4,NULLIF($5::text,''),1,$6)
+INSERT INTO documents(id,title,owner_type,owner_id,parent_folder_id,seq,format,expires_at)
+VALUES($1,$2,$3,$4,NULLIF($5::text,''),1,$6,$7)
 `
 
 type InsertDocumentParams struct {
@@ -129,6 +131,7 @@ type InsertDocumentParams struct {
 	OwnerType      string
 	OwnerID        string
 	ParentFolderID string
+	Format         string
 	ExpiresAt      pgtype.Timestamptz
 }
 
@@ -140,6 +143,7 @@ func (q *Queries) InsertDocument(ctx context.Context, arg InsertDocumentParams) 
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ParentFolderID,
+		arg.Format,
 		arg.ExpiresAt,
 	)
 	return err

@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { HtmlFileInput } from "@/components/ui/upload";
+import { DocumentFileInput } from "@/components/ui/upload";
 import { DraftNotice } from "@/components/draft-notice";
 import { ExpiryPicker } from "@/components/expiry-picker";
 import { api } from "@/api";
@@ -30,7 +30,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export function UploadBackupMenuItem({ onSelect }: { onSelect: () => void }) {
   return (
     <DropdownItem onSelect={onSelect}>
-      <Upload className="h-4 w-4" /> Upload an HTML file
+      <Upload className="h-4 w-4" /> Upload a file
     </DropdownItem>
   );
 }
@@ -46,7 +46,7 @@ export function UploadBackupDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Upload an HTML file</DialogTitle>
+          <DialogTitle>Upload a file</DialogTitle>
           <DialogDescription>
             Agents normally publish via the CLI. Use this only as a manual fallback.
           </DialogDescription>
@@ -103,7 +103,7 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   });
   const pick = (next: File | null) => {
     setFile(next);
-    if (next) void htmlTitle(next).then((title) => setFound({ file: next, title }));
+    if (next) void fileTitle(next).then((title) => setFound({ file: next, title }));
   };
   return (
     <form
@@ -144,7 +144,7 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
           <ExpiryPicker value={expiry} onChange={setExpiry} labelledBy={expiryLabel} />
         </div>
       ) : null}
-      <HtmlFileInput file={file} onFile={pick} />
+      <DocumentFileInput file={file} onFile={pick} />
       <DialogFooter>
         <Button
           type="button"
@@ -164,9 +164,37 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-// The title of an HTML file: its <title>, or else its first <h1>.
-async function htmlTitle(file: File) {
-  const doc = new DOMParser().parseFromString(await file.text(), "text/html");
-  const h1 = doc.querySelector("h1")?.textContent?.replace(/\s+/g, " ");
-  return (doc.title || h1 || "").trim();
+// fileTitle gives the title that a file gives itself: the <title> or first
+// heading of HTML, the front matter title or first heading of Markdown, or
+// else the file name without its extension.
+async function fileTitle(file: File) {
+  const text = await file.text();
+  return (
+    (/\.html?$/i.test(file.name)
+      ? htmlTitle(text)
+      : /\.(md|markdown|mdx)$/i.test(file.name)
+        ? markdownTitle(text)
+        : ""
+    )
+      .replace(/\s+/g, " ")
+      .trim() || file.name.replace(/\.[^.]+$/, "")
+  );
+}
+
+function htmlTitle(text: string) {
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  return doc.title || doc.querySelector("h1")?.textContent || "";
+}
+
+// markdownTitle reads the title of the front matter at the start of the
+// file, or else its first heading outside a code block.
+function markdownTitle(text: string) {
+  text = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const front = /^---\n([\s\S]*?)\n---/.exec(text);
+  const title = front && /^title:[ \t]*["']?(.+?)["']?[ \t]*$/m.exec(front[1]);
+  if (title) return title[1];
+  const body = text
+    .slice(front?.[0].length ?? 0)
+    .replace(/^(```|~~~)[\s\S]*?^\1/gm, "");
+  return /^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/m.exec(body)?.[1] ?? "";
 }

@@ -133,6 +133,7 @@ function setup(
     loads?: Loads;
     owner?: string;
     signIn?: () => void;
+    html?: boolean;
   } = {},
 ) {
   // What the frame shows: every region that changed since it loaded, and
@@ -146,6 +147,7 @@ function setup(
     latest: undefined as number | undefined,
     event: undefined as DocumentEvent | undefined,
     live: true,
+    html: true,
     editing: true,
     onPage: page,
     loads: newLoads(),
@@ -1604,6 +1606,23 @@ describe("a change that is not live typing", () => {
     expect(holdUpdate).toHaveBeenLastCalledWith({ authors: [asha] });
     expect(patch).not.toHaveBeenCalled();
     expect(frameShows).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("waits behind the banner for a small change of a source that is not HTML, which the frame never patches", async () => {
+    vi.spyOn(api, "documentChanges").mockResolvedValue(
+      changes(2, SOURCE, THEIRS, false),
+    );
+    const { patch, reload, holdUpdate } = setup({
+      latest: 2,
+      editing: false,
+      html: false,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(holdUpdate).toHaveBeenLastCalledWith({ authors: [asha] });
+    expect(patch).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
   });
 
