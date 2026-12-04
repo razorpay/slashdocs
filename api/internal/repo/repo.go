@@ -420,6 +420,9 @@ type Version struct {
 	// Seq is the seq of the content of the version. For the current version
 	// it is the seq of the live document.
 	Seq int64 `json:"-"`
+	// SearchTruncated reports that the version's search text was cut at the
+	// limit, so words after the cut are not searchable.
+	SearchTruncated bool `json:"-"`
 }
 
 // Operation is one write of the browser editor to the live document.

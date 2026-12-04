@@ -42,6 +42,9 @@ type createVersionResponse struct {
 	// Unchanged is set when the content is the document as it is. No
 	// version was made, and the response names the current version.
 	Unchanged bool `json:"unchanged,omitempty"`
+	// SearchTruncated reports that the version's search text was cut at the
+	// limit, so words after the cut are not searchable.
+	SearchTruncated bool `json:"search_truncated,omitempty"`
 }
 
 // versionConflictDetails names the current version and the seq of the live
@@ -205,7 +208,7 @@ func (h handlers) createVersion(c *gin.Context) {
 		h.logSafety(c, verdict, docID, v.ID)
 		notice = versionNotice(verdict)
 	}
-	c.JSON(savedStatus(onto), createVersionResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, Rebased: onto.Rebased, Seq: v.Seq, Unchanged: onto.Unchanged, SecurityNotice: notice})
+	c.JSON(savedStatus(onto), createVersionResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, Rebased: onto.Rebased, Seq: v.Seq, Unchanged: onto.Unchanged, SecurityNotice: notice, SearchTruncated: v.SearchTruncated})
 }
 
 // fileFitsFormat refuses a file whose extension names another kind of page

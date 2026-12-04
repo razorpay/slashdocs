@@ -430,3 +430,35 @@ func TestCreateDocumentGrantFailureErrors(t *testing.T) {
 		t.Fatalf("failed grant must not report a default_grant: %s", rr.Body.String())
 	}
 }
+
+// longHTML returns an HTML page whose visible text is more than the search
+// text limit, so the server cuts it.
+func longHTML() string {
+	return "<html><body><p>" + strings.Repeat("word ", 60_000) + "</p></body></html>"
+}
+
+// TestCreateDocumentReportsSearchTruncation locks in that a create whose
+// search text the limit cuts says so, and that a short document does not.
+func TestCreateDocumentReportsSearchTruncation(t *testing.T) {
+	e := newTestEnv(t)
+	create := func(html string) map[string]any {
+		t.Helper()
+		body, contentType := multipartBody(t, map[string]string{"title": "Long"}, "file", "doc.html", html)
+		rr := doRaw(t, e.h, http.MethodPost, "/v1/documents", body, map[string]string{
+			"Content-Type":     contentType,
+			"X-Test-Principal": principalHeader(fixtureOwner),
+		})
+		assertStatus(t, rr, http.StatusCreated)
+		var out map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatalf("bad create response: %v", err)
+		}
+		return out
+	}
+	if got := create("<html><body><p>short</p></body></html>"); got["search_truncated"] != nil {
+		t.Fatalf("short document reported search_truncated: %v", got)
+	}
+	if got := create(longHTML()); got["search_truncated"] != true {
+		t.Fatalf("long document did not report search_truncated: %v", got)
+	}
+}

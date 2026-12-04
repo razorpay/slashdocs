@@ -33,6 +33,38 @@ exceeded.</p><noscript>Enable JS</noscript><template><p>later</p></template><p>E
 	}
 }
 
+// TestSearchTextTruncated locks in that a version whose words the limit cuts
+// reports it, and that a version that fits does not.
+func TestSearchTextTruncated(t *testing.T) {
+	t.Parallel()
+	// Words of "abcd" joined by spaces fill exactly maxSearchTextBytes bytes:
+	// 52,429 words take 5*52,429-1 bytes.
+	atLimit := strings.TrimSuffix(strings.Repeat("abcd ", (maxSearchTextBytes+1)/5), " ")
+	if len(atLimit) != maxSearchTextBytes {
+		t.Fatalf("test text is %d bytes, want %d", len(atLimit), maxSearchTextBytes)
+	}
+	for _, tc := range []struct {
+		name string
+		doc  string
+		want bool
+	}{
+		{"a short document", "<p>Error budget</p>", false},
+		{"a document at the limit", "<p>" + atLimit + "</p>", false},
+		{"a word after the limit", "<p>" + atLimit + " tail</p>", true},
+		{"a word in a later element", "<p>" + atLimit + "</p><p>tail</p>", true},
+		{"hidden words after the limit", "<p>" + atLimit + "</p><script>secret</script>", false},
+		{"words well past the limit", "<p>" + strings.Repeat("abcd ", (maxSearchTextBytes+1)/5+10) + "</p>", true},
+	} {
+		text, got := searchTextTruncated([]byte(tc.doc))
+		if got != tc.want {
+			t.Errorf("%s: truncated = %v, want %v", tc.name, got, tc.want)
+		}
+		if len(text) > maxSearchTextBytes {
+			t.Errorf("%s: kept %d bytes, want at most %d", tc.name, len(text), maxSearchTextBytes)
+		}
+	}
+}
+
 func TestSearchQueries(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -26,6 +26,9 @@ type createDocumentResponse struct {
 	PermissionWarning *permissionWarning `json:"permission_warning,omitempty"`
 	DefaultGrant      *defaultGrant      `json:"default_grant,omitempty"`
 	SecurityNotice    *securityNotice    `json:"security_notice,omitempty"`
+	// SearchTruncated reports that the version's search text was cut at the
+	// limit, so words after the cut are not searchable.
+	SearchTruncated bool `json:"search_truncated,omitempty"`
 }
 
 // defaultGrant reports the server-applied default "anyone" grant so clients
@@ -115,7 +118,7 @@ func (h handlers) createDocument(c *gin.Context) {
 		permission = repo.RoleNone
 	}
 	observeHTML("document_create", len(html))
-	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html)
+	d, v, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html)
 	if err != nil {
 		createDocumentErr(c, err)
 		return
@@ -135,6 +138,7 @@ func (h handlers) createDocument(c *gin.Context) {
 		PermissionWarning: warning,
 		DefaultGrant:      granted,
 		SecurityNotice:    createNotice(verdict, warning != nil),
+		SearchTruncated:   v.SearchTruncated,
 	})
 }
 

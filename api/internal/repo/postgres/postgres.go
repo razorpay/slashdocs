@@ -363,7 +363,8 @@ func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title,
 		}
 		return repo.Document{}, repo.Version{}, err
 	}
-	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, SearchText: searchText(format.Page(html))})
+	text, truncated := searchTextTruncated(format.Page(html))
+	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, SearchText: text})
 	if err != nil {
 		return repo.Document{}, repo.Version{}, err
 	}
@@ -375,7 +376,7 @@ func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title,
 	}
 	committed = true
 	s.states.put(docID, newLiveState(verID, 1, html))
-	return repo.Document{ID: docID, Title: title, Owner: owner, CurrentVersionID: verID, Format: format, Seq: 1, ParentFolderID: folderID}, repo.Version{ID: verID, Number: 1, DocumentID: docID, CreatedBy: owner, SHA256: sum, CreatedAt: pgTimeRFC3339(createdAt), Authors: []auth.Principal{owner}, Seq: 1}, nil
+	return repo.Document{ID: docID, Title: title, Owner: owner, CurrentVersionID: verID, Format: format, Seq: 1, ParentFolderID: folderID}, repo.Version{ID: verID, Number: 1, DocumentID: docID, CreatedBy: owner, SHA256: sum, CreatedAt: pgTimeRFC3339(createdAt), Authors: []auth.Principal{owner}, Seq: 1, SearchTruncated: truncated}, nil
 }
 func (s *Store) GetDocument(ctx context.Context, id string) (repo.Document, error) {
 	r, err := s.q.GetDocument(ctx, id)

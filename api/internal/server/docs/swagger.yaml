@@ -652,6 +652,11 @@ definitions:
         type: string
       permission_warning:
         $ref: '#/definitions/server.permissionWarning'
+      search_truncated:
+        description: |-
+          SearchTruncated reports that the version's search text was cut at the
+          limit, so words after the cut are not searchable.
+        type: boolean
       security_notice:
         $ref: '#/definitions/server.securityNotice'
     type: object
@@ -702,6 +707,11 @@ definitions:
           Rebased is set when the document changed after the base of the upload,
           so the new version also holds the changes of other writers, and is
           not the uploaded file.
+        type: boolean
+      search_truncated:
+        description: |-
+          SearchTruncated reports that the version's search text was cut at the
+          limit, so words after the cut are not searchable.
         type: boolean
       security_notice:
         allOf:

@@ -116,6 +116,37 @@ func TestPushSaysWhenTheSavedVersionHoldsEditsOfOtherPeople(t *testing.T) {
 	}
 }
 
+// TestPushWarnsWhenSearchIsTruncated locks in that a push whose version the
+// server cut for search tells the author, in plain output and in --json.
+func TestPushWarnsWhenSearchIsTruncated(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		g    globals
+		want string
+	}{
+		{"plain output", globals{}, searchTruncatedWarning},
+		{"JSON output keeps the field", globals{json: true}, `"search_truncated": true`},
+		{"quiet output", globals{quiet: true}, ""},
+	} {
+		var out bytes.Buffer
+		body := map[string]any{"id": "ver_2", "number": 2, "search_truncated": true}
+		if err := printPushedVersion(&out, &tc.g, "doc_1", "http://localhost:8080", body, true, "slashdocs docs pull doc_1 --out report.latest.html"); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := out.String()
+		if tc.want == "" {
+			if got != "" {
+				t.Errorf("%s: output %q, want nothing", tc.name, got)
+			}
+			continue
+		}
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("%s: output %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestHumanizeShowsTheRepliesOfAThread(t *testing.T) {
 	t.Parallel()
 	alice := map[string]any{"type": "user", "id": "usr_1", "name": "Alice"}

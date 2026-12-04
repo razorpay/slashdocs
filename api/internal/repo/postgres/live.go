@@ -576,6 +576,9 @@ type sealing struct {
 	// version is then removed, and not sealed.
 	discard                       bool
 	key, sha, searchText, summary string
+	// truncated says that the search text is cut at the limit, so words after
+	// the cut are not searchable.
+	truncated bool
 	// restored says that the version restores an earlier version. The event
 	// of the seal tells the pages so.
 	restored bool
@@ -609,7 +612,8 @@ func (s *Store) content(ctx context.Context, doc live, key string, html []byte, 
 	if err := s.blobs.Put(ctx, key, htmlContentType, html); err != nil {
 		return sealing{}, err
 	}
-	return sealing{key: key, sha: sha(html), searchText: searchText(render.Format(doc.version.Format).Page(html)), summary: validText(summary)}, nil
+	text, truncated := searchTextTruncated(render.Format(doc.version.Format).Page(html))
+	return sealing{key: key, sha: sha(html), searchText: text, truncated: truncated, summary: validText(summary)}, nil
 }
 
 // abandon deletes the blobs of seals that no version holds.
@@ -1239,7 +1243,7 @@ func (s *Store) save(ctx context.Context, documentID, baseVersionID string, base
 	return repo.Version{
 		ID: doc.version.ID, Number: int(doc.version.Number), DocumentID: documentID, CreatedBy: author,
 		ChangeSummary: made.summary, SHA256: made.sha, CreatedAt: created, EditedAt: created,
-		Authors: []auth.Principal{author}, Seq: doc.seq,
+		Authors: []auth.Principal{author}, Seq: doc.seq, SearchTruncated: made.truncated,
 	}, saved, nil
 }
 

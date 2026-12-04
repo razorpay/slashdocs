@@ -147,7 +147,9 @@ before the @, or `me`), `in:` (a folder or any folder above the document),
 
 Search reads the first 256 KiB of the text of a document (about 40,000
 words), and a `"quoted text"` phrase matches in the first 16,383 words only.
-To make all of a longer document searchable, divide it into documents.
+To make all of a longer document searchable, divide it into documents. When
+`docs create` or `docs push` cuts a document for search, it warns, and the
+`--json` answer has `"search_truncated": true`.
 
 A list shows 25 documents, and `--limit` shows up to 100. When the JSON has
 `"has_more": true`, more documents follow: `--offset` skips the documents that

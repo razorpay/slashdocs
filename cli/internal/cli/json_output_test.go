@@ -280,3 +280,42 @@ func TestJSONEmptyResponseIsOK(t *testing.T) {
 		t.Fatalf(`204 output = %q, want {"ok": true}`, out)
 	}
 }
+
+// truncatedCreateServer answers a create with search_truncated set.
+func truncatedCreateServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/documents":
+			writeTestJSON(t, w, map[string]any{"id": "doc_new", "current_version_id": "ver_new", "search_truncated": true})
+		case "/v1/config":
+			writeTestJSON(t, w, map[string]any{"deployment": "personal"})
+		default:
+			writeTestJSON(t, w, map[string]any{"items": []any{}})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestCreateWarnsWhenSearchIsTruncated locks in that a create whose version
+// the server cut for search tells the author, in plain output and in --json.
+func TestCreateWarnsWhenSearchIsTruncated(t *testing.T) {
+	html := jsonTestEnv(t, truncatedCreateServer(t))
+
+	out, err := Execute([]string{"docs", "create", html, "--title", "T"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !strings.Contains(out, searchTruncatedWarning) {
+		t.Fatalf("output %q does not warn that search is truncated", out)
+	}
+
+	out, err = Execute([]string{"--json", "docs", "create", html, "--title", "T"})
+	if err != nil {
+		t.Fatalf("create --json: %v", err)
+	}
+	if m := jsonObject(t, out); m["search_truncated"] != true {
+		t.Fatalf("JSON output %q does not carry search_truncated", out)
+	}
+}

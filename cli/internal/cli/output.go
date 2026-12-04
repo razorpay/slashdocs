@@ -185,6 +185,10 @@ func printPushedVersion(out io.Writer, g *globals, docID, server string, m map[s
 	return printSavedVersion(out, g, docID, server, m, note)
 }
 
+// searchTruncatedWarning tells an author that the document is too long for
+// search: the server cut its search text, so words after the cut find nothing.
+const searchTruncatedWarning = "Warning: this document is too long for search, so only its first part is searchable. Divide it into smaller documents to make all of it searchable."
+
 // printSavedVersion reports m, the answer of a write that saves a version
 // of a document: the change is in the document, and the link to it, then
 // note when it is not empty. A write that left the document as it is saved
@@ -192,6 +196,9 @@ func printPushedVersion(out io.Writer, g *globals, docID, server string, m map[s
 func printSavedVersion(out io.Writer, g *globals, docID, server string, m map[string]any, note string) error {
 	if g.quiet {
 		return nil
+	}
+	if m["search_truncated"] == true {
+		note = strings.TrimSpace(note + "\n" + searchTruncatedWarning)
 	}
 	url := browserURL(server, "/app/d/%s", docID)
 	if g.json {

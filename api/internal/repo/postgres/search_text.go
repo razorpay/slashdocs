@@ -27,6 +27,13 @@ const maxSearchTextBytes = 256 << 10
 // searchText returns the words that a reader sees in an HTML document. Tags
 // separate words. Markup inside a word is rare, and it only splits that word.
 func searchText(doc []byte) string {
+	text, _ := searchTextTruncated(doc)
+	return text
+}
+
+// searchTextTruncated is searchText, and reports whether the limit cut words
+// from the text: a search for them finds nothing.
+func searchTextTruncated(doc []byte) (string, bool) {
 	z := html.NewTokenizer(bytes.NewReader(doc))
 	var text strings.Builder
 	hidden := 0 // The depth inside elements that are not shown.
@@ -62,16 +69,46 @@ func searchText(doc []byte) string {
 	// matches searches for other words. Text with no space in the limit, such
 	// as CJK prose, is cut at the limit.
 	s := text.String()
+	cut := false
 	if len(s) > maxSearchTextBytes {
+		cut = true
 		if i := strings.LastIndexByte(s[:maxSearchTextBytes+1], ' '); i > 0 {
 			s = s[:i]
 		} else {
 			s = s[:maxSearchTextBytes]
 		}
+	} else if len(s) == maxSearchTextBytes {
+		// The scan stopped at the limit. A word after it is not in the text.
+		cut = hasVisibleWord(z, hidden)
 	}
 	// PostgreSQL text must be UTF-8, and a document can have bytes in another
 	// encoding.
-	return strings.ToValidUTF8(s, "")
+	return strings.ToValidUTF8(s, ""), cut
+}
+
+// hasVisibleWord reports whether the rest of the document has a word that a
+// reader sees, from the tokenizer at the depth hidden.
+func hasVisibleWord(z *html.Tokenizer, hidden int) bool {
+	for {
+		token := z.Next()
+		switch token {
+		case html.ErrorToken:
+			return false
+		case html.TextToken:
+			if hidden == 0 && strings.TrimFunc(string(z.Text()), isSeparator) != "" {
+				return true
+			}
+		case html.StartTagToken, html.EndTagToken:
+			name, _ := z.TagName()
+			switch {
+			case !hiddenElements[string(name)]:
+			case token == html.StartTagToken:
+				hidden++
+			case hidden > 0:
+				hidden--
+			}
+		}
+	}
 }
 
 var hiddenElements = map[string]bool{"script": true, "style": true, "template": true, "noscript": true}
