@@ -4,8 +4,9 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"io/fs"
 	"net/http"
-	"path"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,11 +21,24 @@ var (
 	BuildCommit  = ""
 )
 
-// download_dist holds the CLI binaries and, in release builds, a .sig file
-// for each binary. See the Dockerfile for the signed message.
+// download_dist holds the CLI binaries of this build. In release builds, it
+// also holds a .sig file for each binary, and signing-public-key, the key that
+// the signatures match. See the Dockerfile for the signed message.
 //
 //go:embed download_dist/*
 var downloadDist embed.FS
+
+// cli_bridge_dist holds the signed CLI binaries and the version of a bridge
+// release, after a change of the signing key. A CLI that does not trust the
+// current key updates to the bridge, which trusts it. See "Rotating the
+// signing key" in docs/releasing.md.
+//
+//go:embed cli_bridge_dist/*
+var cliBridgeDist embed.FS
+
+// signingKeysHeader carries the comma-separated public keys that a CLI
+// trusts. CLIs released before the bridge do not send it.
+const signingKeysHeader = "X-Slashdocs-Signing-Keys"
 
 type cliAsset struct {
 	OS        string `json:"os"`
@@ -52,32 +66,71 @@ var cliPlatforms = []struct{ os, arch string }{
 
 func cliAssetName(goos, goarch string) string { return "slashdocs-" + goos + "-" + goarch }
 
-func embeddedCLIAsset(goos, goarch string) ([]byte, bool) {
-	return embeddedDownload(cliAssetName(goos, goarch))
+// cliRelease is a set of CLI binaries that the server offers for update.
+type cliRelease struct {
+	version, commit string
+	// signer is the public key that signs the binaries, or "" if they are
+	// unsigned.
+	signer string
+	files  fs.FS
+	assets []cliAsset
 }
 
-func embeddedDownload(name string) ([]byte, bool) {
-	b, err := downloadDist.ReadFile(path.Join("download_dist", name))
-	return b, err == nil && len(b) > 0
+var (
+	currentCLI = sync.OnceValue(func() cliRelease {
+		return newCLIRelease(subFS(downloadDist, "download_dist"), "/cli", releaseVersion(), releaseCommit())
+	})
+	bridgeCLI = sync.OnceValue(func() cliRelease {
+		files := subFS(cliBridgeDist, "cli_bridge_dist")
+		return newCLIRelease(files, "/cli/bridge", readText(files, "version"), "")
+	})
+)
+
+// subFS returns the embedded directory dir. fs.Sub fails only for an invalid
+// path, and dir is a constant.
+func subFS(f fs.FS, dir string) fs.FS {
+	sub, _ := fs.Sub(f, dir)
+	return sub
 }
 
-var cachedCLIAssets = sync.OnceValue(func() []cliAsset {
-	assets := make([]cliAsset, 0, len(cliPlatforms))
+func readText(files fs.FS, name string) string {
+	b, _ := fs.ReadFile(files, name)
+	return strings.TrimSpace(string(b))
+}
+
+func newCLIRelease(files fs.FS, urlPrefix, version, commit string) cliRelease {
+	r := cliRelease{version: version, commit: commit, signer: readText(files, "signing-public-key"), files: files}
 	for _, p := range cliPlatforms {
-		asset := cliAsset{OS: p.os, Arch: p.arch, URL: "/cli/" + p.os + "/" + p.arch}
-		if b, ok := embeddedCLIAsset(p.os, p.arch); ok {
+		asset := cliAsset{OS: p.os, Arch: p.arch, URL: urlPrefix + "/" + p.os + "/" + p.arch}
+		if b, ok := r.binary(p.os, p.arch); ok {
 			sum := sha256.Sum256(b)
 			asset.SHA256 = hex.EncodeToString(sum[:])
 			asset.Size = len(b)
 		}
-		asset.Signature, _ = embeddedDownload(cliAssetName(p.os, p.arch) + ".sig")
-		assets = append(assets, asset)
+		asset.Signature, _ = fs.ReadFile(files, cliAssetName(p.os, p.arch)+".sig")
+		r.assets = append(r.assets, asset)
 	}
-	return assets
-})
+	return r
+}
+
+func (r cliRelease) binary(goos, goarch string) ([]byte, bool) {
+	b, err := fs.ReadFile(r.files, cliAssetName(goos, goarch))
+	return b, err == nil && len(b) > 0
+}
+
+// offeredCLI is the release that a CLI with the trusted keys can install:
+// the current release, or the bridge if the CLI does not trust the key that
+// signs the current release.
+func offeredCLI(trustedKeys string, current, bridge cliRelease) cliRelease {
+	if current.signer == "" || bridge.version == "" || slices.Contains(strings.Split(trustedKeys, ","), current.signer) {
+		return current
+	}
+	return bridge
+}
 
 func (h handlers) versionJSON(c *gin.Context) {
-	c.JSON(http.StatusOK, versionResponse{Version: releaseVersion(), Commit: releaseCommit(), Install: "/install.sh", Assets: cachedCLIAssets()})
+	r := offeredCLI(c.GetHeader(signingKeysHeader), currentCLI(), bridgeCLI())
+	c.JSON(http.StatusOK, versionResponse{Version: r.version, Commit: r.commit, Install: "/install.sh", Assets: r.assets})
 }
 
 func (h handlers) downloadSkill(c *gin.Context) {
@@ -92,13 +145,17 @@ func (h handlers) downloadSkill(c *gin.Context) {
 	c.Data(http.StatusOK, "text/markdown; charset=utf-8", skills.Slashdocs)
 }
 
-func (h handlers) downloadCLI(c *gin.Context) {
+func (h handlers) downloadCLI(c *gin.Context) { serveCLI(c, currentCLI()) }
+
+func (h handlers) downloadBridgeCLI(c *gin.Context) { serveCLI(c, bridgeCLI()) }
+
+func serveCLI(c *gin.Context, r cliRelease) {
 	goos, goarch := c.Param("os"), c.Param("arch")
 	if !validCLIPlatform(goos, goarch) {
 		c.JSON(http.StatusNotFound, errorResponse("not_found", "unsupported platform", nil))
 		return
 	}
-	b, ok := embeddedCLIAsset(goos, goarch)
+	b, ok := r.binary(goos, goarch)
 	if !ok {
 		c.JSON(http.StatusNotFound, errorResponse("not_found", "cli binary is not available in this build", nil))
 		return

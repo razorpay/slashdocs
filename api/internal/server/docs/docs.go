@@ -459,6 +459,7 @@ const docTemplate = `{
                         "cookieAuth": []
                     }
                 ],
+                "description": "When the document looks like a security incident, the server does not apply the default sharing, and security_notice says so.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -513,6 +514,12 @@ const docTemplate = `{
                         "description": "Delete the document after this RFC 3339 time. Not with expires_in.",
                         "name": "expires_at",
                         "in": "formData"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep the secrets that the server finds in the file, such as API keys. Without it, a file with secrets gets 422 secrets_detected.",
+                        "name": "allow_secrets",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -520,6 +527,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/server.createDocumentResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
                         }
                     }
                 }
@@ -2009,6 +2022,12 @@ const docTemplate = `{
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep the secrets that the file adds, such as API keys. Without it, a file that adds secrets gets 422 secrets_detected. Secrets that the base version has do not count.",
+                        "name": "allow_secrets",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -3921,6 +3940,9 @@ const docTemplate = `{
                 },
                 "permission_warning": {
                     "$ref": "#/definitions/server.permissionWarning"
+                },
+                "security_notice": {
+                    "$ref": "#/definitions/server.securityNotice"
                 }
             }
         },
@@ -3990,6 +4012,14 @@ const docTemplate = `{
                 "rebased": {
                     "description": "Rebased is set when the document changed after the base of the upload,\nso the new version also holds the changes of other writers, and is\nnot the uploaded file.",
                     "type": "boolean"
+                },
+                "security_notice": {
+                    "description": "SecurityNotice is set when the version looks like a security\nincident. Access does not change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/server.securityNotice"
+                        }
+                    ]
                 },
                 "seq": {
                     "description": "Seq is the seq of the new version.",
@@ -4088,6 +4118,10 @@ const docTemplate = `{
         "server.editDocumentRequest": {
             "type": "object",
             "properties": {
+                "allow_secrets": {
+                    "description": "AllowSecrets keeps the secrets that the edits add, such as API keys.\nWithout it, edits that add secrets get 422 secrets_detected.",
+                    "type": "boolean"
+                },
                 "change_summary": {
                     "type": "string"
                 },
@@ -4117,6 +4151,14 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "security_notice": {
+                    "description": "SecurityNotice is set when the new text looks like a security\nincident. Access does not change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/server.securityNotice"
+                        }
+                    ]
                 },
                 "sha256": {
                     "type": "string"
@@ -4628,6 +4670,17 @@ const docTemplate = `{
             "properties": {
                 "change_summary": {
                     "type": "string"
+                }
+            }
+        },
+        "server.securityNotice": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "private": {
+                    "type": "boolean"
                 }
             }
         },

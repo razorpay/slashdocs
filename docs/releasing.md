@@ -120,7 +120,7 @@ The CLI updates itself from the server it talks to, and that server can be
 any URL that a user, a script, or an agent passes with `--server`. So the CLI
 does not trust the server. It installs a binary only when:
 
-- the binary has an ed25519 signature from the signing private key, over
+- the binary has an ed25519 signature from a trusted signing private key, over
   `slashdocs <version> <os>/<arch> <sha256 of the binary>`, and
 - the version is newer than the version of the CLI.
 
@@ -130,13 +130,13 @@ The key pair lives in two repository Actions settings:
 
 | Setting | Content | Use |
 |---|---|---|
-| Variable `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY` | Base64 ed25519 public key | Build input `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY`, set into the CLI with `-ldflags` |
+| Variable `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY` | Base64 ed25519 public keys, comma-separated, no spaces | Build input `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY`, set into the CLI with `-ldflags`. The CLI trusts each key in the list |
 | Secret `SLASHDOCS_CLI_SIGNING_PRIVATE_KEY` | ed25519 private key, PEM | BuildKit secret; the Docker build writes a `.sig` file next to each CLI binary |
 
 The Dockerfile, GoReleaser, and the Makefile all read
 `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY`. A CLI built without it installs no updates.
-`release.yml` stops if either setting is missing, and the Docker build stops
-if the two keys do not match.
+`release.yml` stops if either setting is missing. The Docker build stops if an
+entry is not a public key, or if no entry matches the private key.
 
 To create a key pair, for a new key or for a fork that publishes its own
 releases:
@@ -149,9 +149,41 @@ openssl pkey -in cli-signing-key.pem -pubout -outform DER | tail -c 32 | base64
 Store the second command's output as the `SLASHDOCS_CLI_SIGNING_PUBLIC_KEY`
 variable, and the PEM file as the `SLASHDOCS_CLI_SIGNING_PRIVATE_KEY` secret.
 Then delete the local PEM file, or keep it offline.
-CLIs that have the old key cannot auto-update to a release signed with a new
-key; their users reinstall once with `curl -fsSL https://<host>/install.sh | sh`.
-If the private key leaks, change the key the same way.
+
+### Rotating the signing key
+
+A CLI installs only releases that a key in its own list signs. To change the
+key with no reinstalls, use a bridge release. The bridge trusts both keys,
+and the old key signs it.
+
+Each release attaches the signed CLI binaries that its image serves to the
+GitHub release. An image built with `SLASHDOCS_CLI_BRIDGE_VERSION` in the
+Dockerfile also serves the binaries of that release. Each CLI sends the keys
+that it trusts to `/version.json`. If a CLI does not trust the key that signs
+the current binaries, the server offers it the bridge. After the bridge
+installs, the next command updates the CLI to the current release.
+
+1. Create a new key pair with the commands above.
+2. Set the variable to `<old public key>,<new public key>`. Keep the old
+   private key in the secret.
+3. Release. This release is the bridge.
+4. Make sure that the GitHub release of the bridge has the eight
+   `slashdocs-<os>-<arch>` and `.sig` files.
+5. In the Dockerfile, set the default of `SLASHDOCS_CLI_BRIDGE_VERSION` to the
+   tag of the bridge, and merge the change.
+6. Put the new private key in the secret, and set the variable to
+   `<new public key>`.
+7. Release. Then delete the old private key.
+
+You do not have to wait between the steps. Each CLI that is older than the
+bridge updates in two steps, when its user next runs it. When no older CLIs
+remain, set `SLASHDOCS_CLI_BRIDGE_VERSION` back to empty.
+
+If the private key leaks, do not use a bridge, because a bridge release keeps
+the leaked key trusted. Change both settings to the new key pair at the same
+time, and tell users to reinstall once with
+`curl -fsSL https://<host>/install.sh | sh`. Call this out under
+**Breaking changes** in the release notes.
 
 Images built without the keys, for example from source, serve unsigned CLI
 binaries. CLIs installed from such a server work, but they do not auto-update.

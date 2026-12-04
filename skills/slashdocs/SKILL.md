@@ -55,7 +55,9 @@ format:
    `--folder-id fld_123`, so that it is never at the root. Add `--ttl` only
    when the user asks for a document that deletes itself (see
    [Ephemeral documents](#ephemeral-documents)).
-6. Return the printed slashdocs document URL.
+6. Return the printed slashdocs document URL. If the output has a warning that
+   the document looks like a security incident, tell the user: it is private,
+   and they must share access carefully.
 7. If the `ai-sessions` skill is installed, use it and follow its guidance to
    link this session to the document.
 
@@ -231,6 +233,15 @@ Assume the user installed slashdocs and the bundled skill via the server's
 run `slashdocs auth login` (include the server URL if the current context requires
 it), then retry the requested CLI action. If login cannot be completed in the
 environment, explain that clearly and ask the user to authenticate.
+
+## Secrets
+
+slashdocs refuses a document or version that adds secrets, such as API keys,
+tokens or private keys, and names each one by kind, and by line when it
+knows the line. A finding with no line is text that looks like a secret, such
+as a password in a sentence. Remove the secrets from the HTML and publish
+again. Use `--force` (MCP: `force`) only
+after the user confirms that the secrets must stay in the document.
 
 ## When not to publish
 

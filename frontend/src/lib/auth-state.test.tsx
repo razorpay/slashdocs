@@ -41,6 +41,19 @@ function renderTab() {
   );
 }
 
+// Text that did not save.
+const draft = { version: "ver_1", copy: "Words" };
+
+// Renders a tab, and waits until it listens to the other tabs: it starts to
+// once it knows its account, in the same render that removes the text that
+// other accounts did not save.
+async function renderSignedInTab() {
+  writeTextDraft("someone", "doc_0", "load_0", draft);
+  const tab = renderTab();
+  await waitFor(() => expect(readTextDrafts("someone", "doc_0")).toEqual({}));
+  return tab;
+}
+
 it("tells the other tabs the account that it shows", async () => {
   const heard = vi.fn();
   otherTab.addEventListener("message", ({ data }) => heard(data));
@@ -52,13 +65,11 @@ it.each([
   ["a sign-out", null],
   ["a sign-in as someone else", "reviewer"],
 ])("ends its session after %s in another tab", async (_, account) => {
-  const { result } = renderTab();
+  const { result } = await renderSignedInTab();
   await act(() =>
     keepOneTimeKey(Promise.resolve("sd_admin"), (token) => ({ bot: "a@b.bot", token })),
   );
   saveFieldDraft("bot-name", "admin words");
-  await waitFor(() => expect(api.me).toHaveBeenCalled());
-  await new Promise((r) => setTimeout(r, 0));
 
   otherTab.postMessage(account);
   await waitFor(() => expect(result.current.keys).toEqual([]));
@@ -76,7 +87,6 @@ it("tells the other tabs of a sign-out", async () => {
 });
 
 // Text that did not save, of this account and of the account before.
-const draft = { version: "ver_1", copy: "Words" };
 const keepDrafts = () => {
   writeTextDraft("admin", "doc_1", "load_1", draft);
   writeTextDraft("reviewer", "doc_1", "load_2", draft);
@@ -90,8 +100,7 @@ it("removes the text that other accounts did not save, and keeps its own", async
 });
 
 it("keeps the text that did not save when another tab tells of a sign-out, for the next sign-in", async () => {
-  const { result } = renderTab();
-  await waitFor(() => expect(api.me).toHaveBeenCalled());
+  const { result } = await renderSignedInTab();
   keepDrafts();
 
   otherTab.postMessage(null);

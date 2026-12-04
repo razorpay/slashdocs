@@ -315,6 +315,23 @@ var hidden = map[atom.Atom]bool{
 // headings holds the elements that name the blocks after them.
 var headings = map[atom.Atom]bool{atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true}
 
+// AddedText returns the blocks of text that a reader sees in doc and not in
+// base, with one space between two words. It leaves out markup, scripts and
+// styles. With a nil base, it is all the text of doc.
+func AddedText(base, doc []byte) string {
+	had := map[string]bool{}
+	for _, k := range outline(base).blocks {
+		had[k.words] = true
+	}
+	var added []string
+	for _, k := range outline(doc).blocks {
+		if !had[k.words] {
+			added = append(added, k.words)
+		}
+	}
+	return strings.Join(added, " ")
+}
+
 // outline reads the page that doc shows.
 func outline(doc []byte) page {
 	o := outliner{page: page{elements: map[string][]string{}, code: map[atom.Atom]string{}}}

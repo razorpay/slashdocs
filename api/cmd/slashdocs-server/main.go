@@ -358,12 +358,15 @@ func newApplicationServer(ctx context.Context, store *pgrepo.Store, blobs blob.S
 	if googleGroups.directory != nil {
 		options = append(options, server.WithGoogleGroupDirectory(googleGroups.directory))
 	}
-	slackLinkPreviews, err := loadSlackLinkPreviews()
-	if err != nil {
-		return nil, err
-	}
-	if slackLinkPreviews != nil {
-		options = append(options, slackLinkPreviews)
+	// Each optional feature gives no option when it is off.
+	for _, load := range []func() (server.Option, error){loadSlackLinkPreviews, loadSafetyCheck} {
+		option, err := load()
+		if err != nil {
+			return nil, err
+		}
+		if option != nil {
+			options = append(options, option)
+		}
 	}
 	if approvalWebhook != nil {
 		store.EnableApprovalEvents(origins.appOrigin)

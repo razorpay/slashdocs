@@ -119,7 +119,7 @@ describe("dialogs launched from a dropdown menu", () => {
     );
     await user.click(upload);
 
-    await waitFor(() => expect(create).toHaveBeenCalledWith("hi", HTML));
+    await waitFor(() => expect(create).toHaveBeenCalledWith("hi", HTML, false));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -157,6 +157,7 @@ describe("dialogs launched from a dropdown menu", () => {
         { version: "ver_1", seq: 7 },
         "Fix typo",
         HTML,
+        false,
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -241,7 +242,7 @@ describe("dialogs launched from a dropdown menu", () => {
       expect(screen.getByRole("dialog")).toBeTruthy();
       await user.click(screen.getByRole("button", { name: "Replace anyway" }));
       await waitFor(() =>
-        expect(create).toHaveBeenLastCalledWith("doc_1", latest, "", HTML),
+        expect(create).toHaveBeenLastCalledWith("doc_1", latest, "", HTML, false),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     },
