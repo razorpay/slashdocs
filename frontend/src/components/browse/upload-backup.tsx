@@ -17,10 +17,12 @@ import {
 import { DocumentFileInput } from "@/components/ui/upload";
 import { DraftNotice } from "@/components/draft-notice";
 import { ExpiryPicker } from "@/components/expiry-picker";
+import { Notice, NoticeAction } from "@/components/ui/notice";
 import { api } from "@/api";
 import { useEditDraft } from "@/lib/edit-drafts";
 import { useExpiryEnabled } from "@/lib/expiry";
 import { errorMessage } from "@/lib/errors";
+import { secretsFound } from "@/lib/secrets";
 import { queryKeys } from "@/lib/queryKeys";
 
 // The menu item only asks for the dialog to open. The dialog itself is
@@ -76,15 +78,23 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   // counts only for its own file.
   const [found, setFound] = useState<{ file: File; title: string }>();
   const title = typed.value.trim() || (found?.file === file && found.title) || "";
+  // The server found secrets in the file, and the person can upload anyway.
+  const [secrets, setSecrets] = useState<string>();
   const m = useMutation({
-    mutationFn: ({ title, file }: { title: string; file: File }) =>
+    mutationFn: (sent: { title: string; file: File; allowSecrets: boolean }) =>
       expiryEnabled && expiry
-        ? api.createDocument(title, file, expiry)
-        : api.createDocument(title, file),
+        ? api.createDocument(sent.title, sent.file, sent.allowSecrets, expiry)
+        : api.createDocument(sent.title, sent.file, sent.allowSecrets),
+    onMutate: () => setSecrets(undefined),
     onSuccess: (r, { title }) => {
       typed.sent(title);
       q.invalidateQueries({ queryKey: queryKeys.documents() });
-      if (r.default_grant) {
+      if (r.security_notice) {
+        toast.warning(r.security_notice.message, {
+          duration: Infinity,
+          closeButton: true,
+        });
+      } else if (r.default_grant) {
         const verb =
           r.default_grant.role === "editor"
             ? "read, comment on and edit"
@@ -99,10 +109,27 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
         toast.success(`Uploaded “${title}”.`);
       }
     },
-    onError: (e) => toast.error(errorMessage(e, "Upload failed")),
+    onError: (e) => {
+      const found = secretsFound(e);
+      if (found) return void setSecrets(found);
+      toast.error(errorMessage(e, "Upload failed"));
+    },
   });
+  const upload = (allowSecrets: boolean) => {
+    if (file && !m.isPending)
+      m.mutate(
+        { title: title || file.name, file, allowSecrets },
+        {
+          onSuccess: (r) => {
+            onClose();
+            nav(`/app/d/${r.id}`);
+          },
+        },
+      );
+  };
   const pick = (next: File | null) => {
     setFile(next);
+    setSecrets(undefined);
     if (next) void fileTitle(next).then((title) => setFound({ file: next, title }));
   };
   return (
@@ -110,16 +137,7 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (file && !m.isPending)
-          m.mutate(
-            { title: title || file.name, file },
-            {
-              onSuccess: (r) => {
-                onClose();
-                nav(`/app/d/${r.id}`);
-              },
-            },
-          );
+        upload(false);
       }}
     >
       <Field label="Title">
@@ -145,6 +163,11 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       <DocumentFileInput file={file} onFile={pick} />
+      {secrets ? (
+        <Notice say={secrets}>
+          <NoticeAction onClick={() => upload(true)}>Upload anyway</NoticeAction>
+        </Notice>
+      ) : null}
       <DialogFooter>
         <Button
           type="button"

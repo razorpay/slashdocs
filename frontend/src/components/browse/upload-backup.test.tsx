@@ -65,7 +65,7 @@ describe("the upload dialog and auto-delete", () => {
     await user.click(await screen.findByRole("radio", { name: "3 days" }));
     await upload(user);
     await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create).toHaveBeenCalledWith("Plan", file, "3d");
+    expect(create).toHaveBeenCalledWith("Plan", file, false, "3d");
   });
 
   it("sends no period when Keep stays picked", async () => {
@@ -74,7 +74,7 @@ describe("the upload dialog and auto-delete", () => {
     await screen.findByRole("radiogroup");
     await upload(user);
     await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create).toHaveBeenCalledWith("Plan", file);
+    expect(create).toHaveBeenCalledWith("Plan", file, false);
   });
 
   it("sends no period when the server has no expiry", async () => {
@@ -83,6 +83,6 @@ describe("the upload dialog and auto-delete", () => {
     await screen.findByLabelText("Title");
     await upload(user);
     await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create).toHaveBeenCalledWith("Plan", file);
+    expect(create).toHaveBeenCalledWith("Plan", file, false);
   });
 });

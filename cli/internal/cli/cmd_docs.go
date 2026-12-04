@@ -221,6 +221,7 @@ func normalizedLabelArgs(args []string) ([]string, error) {
 
 func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 	var title, folderID, format, ttl string
+	var force bool
 	cmd := &cobra.Command{Use: "create <file>", Short: "Create a document from an HTML, Markdown or other file", Long: "Create a document from a single self-contained HTML file, or from a file in another format: Markdown (.md), MDX (.mdx), text (.txt), CSV (.csv), TSV (.tsv), a Jupyter notebook (.ipynb), or code, such as .py. slashdocs shows a source that is not HTML as a styled page, and keeps the source as it is: pull and push it like HTML. The file extension gives the format, and --format overrides it, as for stdin.\n\nWith --folder-id, the document is in the folder from the start. Use 'slashdocs docs labels set' to label it.\n\nThe server keeps a document until its owner deletes it. With --ttl, the server deletes the document after that period, with its history and comments, and this cannot be undone. Use it for a document that is needed for a short time. " + ttlHelp + "\n\nThe sharing default for new documents is controlled by the server. Set SLASHDOCS_DEFAULT_DOC_PERMISSION to viewer, commenter, editor, or private to override it per-user; private keeps new documents private.\n\nRun 'slashdocs guidelines' for authoring rules (single-file, base64 images, reader theme).", Example: "  slashdocs docs create report.html --title 'Report'\n  slashdocs docs create notes.md --title 'Notes' --folder-id fld_123\n  cat plan.md | slashdocs docs create - --format markdown --title 'Plan'\n  slashdocs docs create notes.html --title 'Scratch' --ttl 7d", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		perm, err := defaultDocPermission()
 		if err != nil {
@@ -234,6 +235,9 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if err := refuseSecrets(data, force); err != nil {
+			return err
+		}
 		if title == "" {
 			title = defaultTitle(fn, format, data)
 		}
@@ -245,15 +249,10 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 			return err
 		}
 		fields := map[string]string{"title": title, "folder_id": folderID, "format": format}
-		if perm != "" {
-			fields["default_permission"] = perm
-		}
-		if expires {
-			fields["expires_in"] = ttl
-		}
+		setCreateOptions(fields, perm, ttl, expires, force)
 		b, err := cl.multipart("/v1/documents", fields, "file", fn, data)
 		if err != nil {
-			return err
+			return secretsRefusal(err)
 		}
 		var created struct {
 			ID        string `json:"id"`
@@ -275,7 +274,22 @@ func documentCreateCmd(g *globals, out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&folderID, "folder-id", "", "folder for the document (defaults to the root)")
 	cmd.Flags().StringVar(&format, "format", "", "format of the file: html, markdown, mdx, text, csv, tsv, notebook, or a programming language (defaults to the format of the file extension)")
 	cmd.Flags().StringVar(&ttl, "ttl", "", "delete the document after this period, such as 7d or 3mo (the default keeps it)")
+	cmd.Flags().BoolVar(&force, "force", false, forceHelp)
 	return cmd
+}
+
+// setCreateOptions adds the optional fields of a create request: the
+// default sharing, the expiry period, and the permission to keep secrets.
+func setCreateOptions(fields map[string]string, perm, ttl string, expires, force bool) {
+	if perm != "" {
+		fields["default_permission"] = perm
+	}
+	if expires {
+		fields["expires_in"] = ttl
+	}
+	if force {
+		fields["allow_secrets"] = "true"
+	}
 }
 
 const (
@@ -426,6 +440,9 @@ func renderCreatedDocument(out io.Writer, g *globals, cl *Client, title, request
 	if w, ok := payload["permission_warning"].(map[string]any); ok {
 		msg += "\nWarning: " + fmt.Sprint(value(w, "message"))
 	}
+	if notice := securityNotice(payload); notice != "" {
+		msg += "\nWarning: " + notice
+	}
 	if err := confirm(out, g, msg); err != nil {
 		return err
 	}
@@ -443,7 +460,9 @@ func renderCreatedDocument(out io.Writer, g *globals, cl *Client, title, request
 		_, err := fmt.Fprintln(out, defaultShareNotice(cfg, id, role, grantID))
 		return err
 	}
-	if requestedPermission == "private" {
+	// A document that looks like a security incident stays private: do
+	// not suggest sharing it.
+	if requestedPermission == "private" || securityNotice(payload) != "" {
 		return nil
 	}
 	return printOrgWideViewerNudge(out, g, id)
@@ -455,7 +474,7 @@ func renderCreatedDocumentJSON(out io.Writer, g *globals, id, requestedPermissio
 	payload["url"] = documentURL
 	if grantID != "" {
 		payload["warning"] = defaultShareNotice(serverConfigFor(g), id, role, grantID)
-	} else if requestedPermission != "private" {
+	} else if requestedPermission != "private" && securityNotice(payload) == "" {
 		if nudge := orgWideViewerNudge(g, id); nudge != "" {
 			payload["message"] = nudge
 		}
@@ -785,6 +804,7 @@ func baseOf(cx *Context, doc, file string) Base {
 
 func docsPushCmd(g *globals, out io.Writer) *cobra.Command {
 	var base, summary string
+	var force bool
 	cmd := &cobra.Command{Use: "push <doc_id> <file>", Short: "Upload a new document version", Long: "Upload a file as a new version of a document. Pull the document with --out first, edit that file, and push it: the push sends the base that the pull recorded.\n\nWhen other people changed other text after the base, the server merges the push with their edits, and the CLI writes the merged version into the file. When they changed the same text, the push is refused and their text stays: pull again, and make the change again. A file that equals the document makes no version.", Example: "  slashdocs docs push doc_123 report.html --base-version ver_123\n  slashdocs docs push doc_123 report.html --summary 'Address comments'", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		doc, file := args[0], args[1]
 		data, fn, err := readFileArg(file)
@@ -794,6 +814,9 @@ func docsPushCmd(g *globals, out io.Writer) *cobra.Command {
 		// A pull to another file keeps the changes in this one.
 		pullBeside := pullCommand(doc, latestFile(file))
 		fields := map[string]string{"change_summary": summary}
+		if force {
+			fields["allow_secrets"] = "true"
+		}
 		_, cx, _ := currentContext(g)
 		held := baseOf(cx, doc, file)
 		named := base != ""
@@ -843,6 +866,7 @@ func docsPushCmd(g *globals, out io.Writer) *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&base, "base-version", "", "base version ID, in place of the one that the pull recorded (while people edit, the server refuses it)")
 	cmd.Flags().StringVar(&summary, "summary", "", "change summary, one change per line")
+	cmd.Flags().BoolVar(&force, "force", false, forceHelp+" that the base version does not have")
 	return cmd
 }
 
@@ -867,6 +891,8 @@ func pushRefusal(err error, doc, file, base string, named, seqSent bool) error {
 		return r
 	}, text)
 	switch {
+	case apiErr.Code == "secrets_detected":
+		return secretsRefusal(err)
 	case apiErr.Code == "version_conflict" && text != "":
 		apiErr.Message = `Other people changed the same text, in "` + text + `", and their text stays.` + again
 	case apiErr.Code == "version_conflict":
@@ -968,7 +994,7 @@ func writeSavedVersion(cl *Client, doc, version, file string, pushed []byte) []b
 func docsEditCmd(g *globals, out io.Writer) *cobra.Command {
 	var olds, news []string
 	var editsFile, summary string
-	var all bool
+	var all, force bool
 	cmd := &cobra.Command{
 		Use:   "edit <doc_id>",
 		Short: "Replace text in a document without uploading it again",
@@ -994,6 +1020,9 @@ another part of it since you read it.`,
 				return err
 			}
 			payload := map[string]any{"edits": edits}
+			if force {
+				payload["allow_secrets"] = true
+			}
 			if summary != "" {
 				payload["change_summary"] = summary
 			}
@@ -1007,7 +1036,7 @@ another part of it since you read it.`,
 				apiErr.Message = strings.Replace(apiErr.Message, "set replace_all", "pass --all", 1)
 			}
 			if err != nil {
-				return err
+				return secretsRefusal(err)
 			}
 			saved, err := savedVersion(b)
 			if err != nil {
@@ -1023,6 +1052,7 @@ another part of it since you read it.`,
 	cmd.Flags().BoolVar(&all, "all", false, "replace every occurrence of each --old, not just one")
 	cmd.Flags().StringVar(&editsFile, "edits", "", `JSON file of [{"old_string": ..., "new_string": ..., "replace_all": false}], or - for stdin`)
 	cmd.Flags().StringVar(&summary, "summary", "", "change summary, one change per line (defaults to one line per edit)")
+	cmd.Flags().BoolVar(&force, "force", false, forceHelp+" that the edits add")
 	return cmd
 }
 

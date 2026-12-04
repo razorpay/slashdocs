@@ -209,6 +209,9 @@ func printSavedVersion(out io.Writer, g *globals, docID, server string, m map[st
 	if m["unchanged"] == true {
 		return message(out, g, "Nothing changed.")
 	}
+	if notice := securityNotice(m); notice != "" {
+		note = strings.TrimSpace(note + "\nWarning: " + notice)
+	}
 	return confirm(out, g, strings.TrimSpace("Your change is in the document: "+url+"\n"+note))
 }
 

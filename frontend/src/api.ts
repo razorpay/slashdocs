@@ -72,7 +72,14 @@ export type Version = {
 // the change made. unchanged says that the content was the same already:
 // the answer is then the current version, and no version was made. seq is
 // the seq of the document with the change.
-export type SavedVersion = Version & { seq: number; unchanged?: boolean };
+// The server sets security_notice when the content looks like a security
+// incident. private says that it kept a new document private.
+export type SecurityNotice = { message: string; private: boolean };
+export type SavedVersion = Version & {
+  seq: number;
+  unchanged?: boolean;
+  security_notice?: SecurityNotice;
+};
 // The changes of a document after a seq, up to seq, which version_id holds.
 // ops are the operations between the two, in order: the replacements of
 // each one are at UTF-8 byte offsets of the source before it. typed says
@@ -554,12 +561,20 @@ export const api = {
   searchGoogleGroups: (q: string) =>
     request<{ items: GoogleGroup[] }>(`/v1/google-groups?q=${encodeURIComponent(q)}`),
   // expiresIn is a period from now, such as "7d", after which the server
-  // deletes the document.
-  createDocument: async (title: string, file: File, expiresIn?: string) => {
+  // deletes the document. allowSecrets keeps the secrets, such as API keys,
+  // that the server finds in the file. Without it, the server refuses such a
+  // file with secrets_detected.
+  createDocument: async (
+    title: string,
+    file: File,
+    allowSecrets = false,
+    expiresIn?: string,
+  ) => {
     const fd = new FormData();
     fd.set("title", title);
     fd.set("file", file);
     if (expiresIn) fd.set("expires_in", expiresIn);
+    if (allowSecrets) fd.set("allow_secrets", "true");
     const created = await request<{
       id: string;
       current_version_id: string;
@@ -567,6 +582,7 @@ export const api = {
       // Present when the server applied its configured default sharing
       // grant to the new document.
       default_grant?: { grant_id: string; role: string };
+      security_notice?: SecurityNotice;
     }>("/v1/documents", {
       method: "POST",
       body: fd,
@@ -584,9 +600,11 @@ export const api = {
     base: { version: string; seq?: number },
     summary: string,
     file: File,
+    allowSecrets = false,
   ) => {
     const fd = new FormData();
     fd.set("base_version_id", base.version);
+    if (allowSecrets) fd.set("allow_secrets", "true");
     if (base.seq !== undefined) fd.set("base_seq", String(base.seq));
     fd.set("change_summary", summary);
     fd.set("file", file);

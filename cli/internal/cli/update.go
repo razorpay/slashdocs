@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,19 +23,28 @@ import (
 )
 
 var (
-	errNoSigningPublicKey = errors.New("this CLI build has no signing public key, so it installs no updates")
+	errNoSigningPublicKey = errors.New("this CLI build has no valid signing public key, so it installs no updates")
 	errUnsigned           = errors.New("the CLI download does not have a valid release signature")
 )
 
-// signingPublicKey decodes SigningPublicKey. The CLI installs only binaries
-// that the matching private key signs, so a server, even a malicious one,
-// cannot make the CLI run code that the maintainers did not release.
-func signingPublicKey() (ed25519.PublicKey, error) {
-	k, err := base64.StdEncoding.DecodeString(SigningPublicKey)
-	if err != nil || len(k) != ed25519.PublicKeySize {
+// signingPublicKeys decodes SigningPublicKey, a comma-separated list. The CLI
+// installs only binaries that a matching private key signs, so a server, even
+// a malicious one, cannot make the CLI run code that the maintainers did not
+// release. More than one key lets a release trust the next key before the
+// releases change to it (see docs/releasing.md).
+func signingPublicKeys() ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	for _, s := range strings.FieldsFunc(SigningPublicKey, func(r rune) bool { return r == ',' }) {
+		k, err := base64.StdEncoding.DecodeString(s)
+		if err != nil || len(k) != ed25519.PublicKeySize {
+			return nil, errNoSigningPublicKey
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
 		return nil, errNoSigningPublicKey
 	}
-	return k, nil
+	return keys, nil
 }
 
 // executable is the binary that an update replaces. Tests replace it.
@@ -66,7 +76,7 @@ func maybeNudgeUpdate(g *globals, c *Client) { maybeAutoUpdate(g, c) }
 func maybeAutoUpdate(g *globals, c *Client) {
 	// A build without a signing public key, such as `make cli`, can never
 	// install an update, so it does not look for one.
-	if _, err := signingPublicKey(); err != nil || Version == "" || env("SLASHDOCS_DISABLE_AUTO_UPDATE") != "" {
+	if _, err := signingPublicKeys(); err != nil || Version == "" || env("SLASHDOCS_DISABLE_AUTO_UPDATE") != "" {
 		return
 	}
 	// This check is best-effort housekeeping after a command: use the
@@ -135,6 +145,9 @@ func fetchServerVersion(ctx context.Context, c *Client) (serverVersion, bool) {
 	if err != nil {
 		return serverVersion{}, false
 	}
+	// A server that signs its CLI with a key that this CLI does not trust
+	// offers a bridge release instead, which a key that this CLI trusts signs.
+	req.Header.Set("X-Slashdocs-Signing-Keys", SigningPublicKey)
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return serverVersion{}, false
@@ -202,7 +215,7 @@ func skillRoots(home string) []string {
 }
 
 func installCLIUpdate(ctx context.Context, c *Client, version string, asset serverAsset) error {
-	key, err := signingPublicKey()
+	keys, err := signingPublicKeys()
 	if err != nil {
 		return err
 	}
@@ -252,7 +265,8 @@ func installCLIUpdate(ctx context.Context, c *Client, version string, asset serv
 	if asset.Size > 0 && int(written) != asset.Size {
 		return fmt.Errorf("download size mismatch: got %d, want %d", written, asset.Size)
 	}
-	if !ed25519.Verify(key, signedMessage(version, asset.OS, asset.Arch, h.Sum(nil)), asset.Signature) {
+	message := signedMessage(version, asset.OS, asset.Arch, h.Sum(nil))
+	if !slices.ContainsFunc(keys, func(k ed25519.PublicKey) bool { return ed25519.Verify(k, message, asset.Signature) }) {
 		return errUnsigned
 	}
 	//nolint:gosec // G302: the signed CLI follows the installer's conventional world-executable mode.

@@ -618,6 +618,45 @@ The webhook URL and the Slack token both grant posting rights, so keep them in
 a secret store. The server needs outbound HTTPS to `chat.googleapis.com` or
 `slack.com`.
 
+### Upload safety checks
+
+Every server refuses an upload that adds secrets, such as API keys, tokens or
+private keys. The answer is 422 `secrets_detected`, which names each secret by
+kind and line, never by value. A secret that the base version already has does
+not count again. The writer can keep the secrets on purpose: the API takes
+`allow_secrets=true`, the CLI takes `--force`, the MCP write tools take
+`force`, and the web app shows "Upload anyway". The CLI makes the same check
+before it sends a new document.
+
+The safety check is on when a System One decision model is set (see the
+first table). On each create, version upload and edit, it asks the model two
+yes/no questions in one call: does the new visible text hold a secret, and
+does it describe a security incident. The model gets only the text that a
+version or an edit adds. A secret refuses the write with `secrets_detected`,
+like a pattern match, and the same override keeps it. A new document that
+describes an incident gets no default sharing, and `security_notice` in the
+answer tells the writer. A version or an edit changes no access and only gets
+the notice. The check divides a long text into parts and asks about them in
+parallel. A text that needs more parts than the limit counts as an incident.
+When the model fails or is too slow, the write continues with its normal
+sharing, and the server logs a warning. The logs hold the decision, never the
+text.
+
+| Variable                               | Default        | Description                                                                                                                                                                               |
+| -------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SLASHDOCS_SYSTEM_ONE_URL`             | unset          | Full endpoint of a System One decision model, for example `https://host/v1/systemone`. A gateway can put a route before `/v1/systemone`. Unset turns the safety check off. Must be https. |
+| `SLASHDOCS_SYSTEM_ONE_API_KEY`         | unset          | Bearer key of the endpoint. Required with the URL: startup fails without it. Keep it in your secret store.                                                                                |
+| `SLASHDOCS_SYSTEM_ONE_PRIMARY_MODEL`   | `mash-s1-dot1` | Decision model that answers first. The default runs in-house, so the text of documents stays with you.                                                                                    |
+| `SLASHDOCS_SYSTEM_ONE_SECONDARY_MODEL` | unset          | Decision model that answers when the primary model fails, within the same time limit. It uses the same URL and key. Unset means no secondary model.                                       |
+
+| Variable                                       | Default  | Description                                                  |
+| ---------------------------------------------- | -------- | ------------------------------------------------------------ |
+| `SLASHDOCS_SAFETY_CHECK_THRESHOLD`             | `0.8`    | Lowest probability that counts as a yes, for both questions. |
+| `SLASHDOCS_SAFETY_CHECK_INCIDENT_INSTRUCTIONS` | built in | The yes/no question about a security incident.               |
+| `SLASHDOCS_SAFETY_CHECK_SECRETS_INSTRUCTIONS`  | built in | The yes/no question about secrets.                           |
+| `SLASHDOCS_SAFETY_CHECK_TIMEOUT`               | `4s`     | Hard limit for the whole check, all parts included.          |
+| `SLASHDOCS_SAFETY_CHECK_MAX_PARTS`             | `8`      | Most parts of about 6,000 characters that one write can use. |
+
 ### Optional
 
 | Variable                                    | Default     | Purpose                                                                                                                                                                                                                                                                                             |

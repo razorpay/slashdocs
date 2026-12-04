@@ -17,6 +17,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	"github.com/razorpay/slashdocs/internal/expiry"
 	"github.com/razorpay/slashdocs/internal/render"
+	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
 // createDocumentResponse is the payload of POST /v1/documents.
@@ -28,7 +29,8 @@ type createDocumentResponse struct {
 	DefaultGrant      *defaultGrant      `json:"default_grant,omitempty"`
 	// ExpiresAt is when the server deletes the document. A document without
 	// it is kept.
-	ExpiresAt string `json:"expires_at,omitempty"`
+	ExpiresAt      string          `json:"expires_at,omitempty"`
+	SecurityNotice *securityNotice `json:"security_notice,omitempty"`
 }
 
 // defaultGrant reports the server-applied default "anyone" grant so clients
@@ -57,7 +59,10 @@ type defaultGrantPrincipal struct {
 // @Param default_permission formData string false "Default sharing applied at create: viewer, commenter, editor or private. Overrides the server-wide default."
 // @Param expires_in formData string false "Delete the document after this period from now: a whole number and min, h, d, w or mo, as in 7d. From 1 minute to 3650 days. Not with expires_at."
 // @Param expires_at formData string false "Delete the document after this RFC 3339 time. Not with expires_in."
+// @Param allow_secrets formData bool false "Keep the secrets that the server finds in the file, such as API keys. Without it, a file with secrets gets 422 secrets_detected."
+// @Description When the document looks like a security incident, the server does not apply the default sharing, and security_notice says so.
 // @Success 201 {object} createDocumentResponse
+// @Failure 422 {object} errorEnvelope
 // @Router /v1/documents [post]
 func (h handlers) createDocument(c *gin.Context) {
 	p := current(c)
@@ -79,18 +84,18 @@ func (h handlers) createDocument(c *gin.Context) {
 		badRequest(c, "format must be html, markdown, mdx, text, csv, tsv, notebook, or a programming language")
 		return
 	}
+	allowSecrets := c.PostForm(allowSecretsField) == "true"
+	if refused, ok := asSecretsError(checkSecrets(allowSecrets, nil, html)); ok {
+		secretsDetected(c, refused)
+		return
+	}
 	title := c.PostForm("title")
 	// The request override beats the server-wide default regardless of
 	// deployment mode: only the server env is org-gated (at startup), because
 	// a caller who sets the field makes an explicit per-document choice.
-	permission := h.deps.defaultDocPermission
-	if raw, ok := c.GetPostForm("default_permission"); ok {
-		role, valid := ParseDefaultDocPermission(raw)
-		if !valid {
-			badRequest(c, "default_permission must be viewer, commenter, editor or private")
-			return
-		}
-		permission = role
+	permission, ok := h.createPermission(c)
+	if !ok {
+		return
 	}
 	if title == "" {
 		badRequest(c, "invalid document upload")
@@ -104,37 +109,40 @@ func (h handlers) createDocument(c *gin.Context) {
 	if folderID != "" && !h.needFolderRole(c, folderID, repo.RoleEditor) {
 		return
 	}
+	// A document that looks like a security incident gets no default
+	// sharing. This is the only time that the check changes access.
+	verdict := h.checkSafety(c, func() string { return textedit.AddedText(nil, html) })
+	if refused, ok := asSecretsError(verdict.refuseSecrets(allowSecrets)); ok {
+		h.logSafety(c, verdict, "", "")
+		secretsDetected(c, refused)
+		return
+	}
+	if verdict.isIncident() {
+		permission = repo.RoleNone
+	}
 	observeHTML("document_create", len(html))
 	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html, options...)
 	if err != nil {
 		createDocumentErr(c, err)
 		return
 	}
+	h.logSafety(c, verdict, d.ID, d.CurrentVersionID)
 	incDocument("created", actorType(c))
 	h.createdWithExpiry(c, d)
 	incVersion("created_initial", actorType(c))
-	var granted *defaultGrant
-	if permission != repo.RoleNone {
-		g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", d.ID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *p)
-		if err != nil {
-			// Rare storage fault. The document already exists at this point;
-			// erroring beats returning a document that is silently less shared
-			// than the effective default promised. Name the orphan so an
-			// operator can find it and a retrying client's duplicate is
-			// explainable.
-			internalErr(c, fmt.Errorf("default grant for created document %s: %w", d.ID, err))
-			return
-		}
-		incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
-		granted = &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}
+	granted, ok := h.createDefaultGrant(c, d.ID, permission)
+	if !ok {
+		return
 	}
+	warning := h.folderDocumentWarning(c, folderID, d.Owner)
 	c.JSON(http.StatusCreated, createDocumentResponse{
 		ID:                d.ID,
 		CurrentVersionID:  d.CurrentVersionID,
 		FolderID:          folderID,
-		PermissionWarning: h.folderDocumentWarning(c, folderID, d.Owner),
+		PermissionWarning: warning,
 		DefaultGrant:      granted,
 		ExpiresAt:         d.ExpiresAt,
+		SecurityNotice:    createNotice(verdict, warning != nil),
 	})
 }
 
@@ -149,12 +157,47 @@ func (h handlers) createOptions(c *gin.Context) ([]repo.DocumentOption, bool) {
 	return []repo.DocumentOption{repo.WithExpiry(*expiresAt)}, true
 }
 
+// createPermission is the default sharing of a new document: the one that
+// the request names, or that of the server. It answers the request, and
+// reports false, when the request names a wrong one.
+func (h handlers) createPermission(c *gin.Context) (repo.Role, bool) {
+	raw, ok := c.GetPostForm("default_permission")
+	if !ok {
+		return h.deps.defaultDocPermission, true
+	}
+	role, valid := ParseDefaultDocPermission(raw)
+	if !valid {
+		badRequest(c, "default_permission must be viewer, commenter, editor or private")
+	}
+	return role, valid
+}
+
 // createdWithExpiry counts and logs the expiry of a new document that has
 // one.
 func (h handlers) createdWithExpiry(c *gin.Context, d repo.Document) {
 	if d.ExpiresAt != "" {
 		h.expiryChanged(c, d)
 	}
+}
+
+// createDefaultGrant gives anyone permission on the new document. It returns
+// nil when permission is RoleNone, and false after it answered an error.
+func (h handlers) createDefaultGrant(c *gin.Context, docID string, permission repo.Role) (*defaultGrant, bool) {
+	if permission == repo.RoleNone {
+		return nil, true
+	}
+	g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", docID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *current(c))
+	if err != nil {
+		// Rare storage fault. The document already exists at this point;
+		// erroring beats returning a document that is silently less shared
+		// than the effective default promised. Name the orphan so an
+		// operator can find it and a retrying client's duplicate is
+		// explainable.
+		internalErr(c, fmt.Errorf("default grant for created document %s: %w", docID, err))
+		return nil, false
+	}
+	incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
+	return &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}, true
 }
 
 func createDocumentErr(c *gin.Context, err error) {

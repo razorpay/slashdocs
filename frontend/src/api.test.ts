@@ -195,7 +195,7 @@ describe("expiry", () => {
     vi.stubGlobal("fetch", fetch);
     const file = new File(["<p>x</p>"], "x.html");
 
-    await api.createDocument("Scratch", file, "3d");
+    await api.createDocument("Scratch", file, false, "3d");
     expect((fetch.mock.lastCall![1]!.body as FormData).get("expires_in")).toBe("3d");
 
     fetch.mockImplementation(
@@ -212,7 +212,7 @@ describe("expiry", () => {
     vi.stubGlobal("fetch", json({ id: "doc_1", current_version_id: "v_1" }));
 
     await expect(
-      api.createDocument("Scratch", new File(["<p>x</p>"], "x.html"), "7d"),
+      api.createDocument("Scratch", new File(["<p>x</p>"], "x.html"), false, "7d"),
     ).rejects.toThrow("The server did not set the expiry.");
   });
 });
