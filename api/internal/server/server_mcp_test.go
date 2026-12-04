@@ -376,6 +376,15 @@ func TestMCPCreateDocumentAboveSDKDefaultBodyLimit(t *testing.T) {
 	}), "current_version_id")
 }
 
+func TestMCPCreateDocumentRefusesSecretsUnlessForced(t *testing.T) {
+	e := newMCPOAuthTestEnv(t)
+	token := auth.NewMCPAccessToken(fixtureUser.ID, e.resource, oauthTestSigningMaterial, time.Minute)
+	html := "<html><body>" + "AKIA" + "IOSFODNN7EXAMPLE" + "</body></html>"
+
+	assertMCPToolError(t, callMCPToolHTTP(t, e, token, "create_document", map[string]any{"title": "Keys", "html": html}), "secrets_detected")
+	assertMCPToolOK(t, callMCPToolHTTP(t, e, token, "create_document", map[string]any{"title": "Keys", "html": html, "force": true}), "current_version_id")
+}
+
 func TestMCPDocumentAndFolderToolParity(t *testing.T) {
 	e := newMCPOAuthTestEnv(t)
 	token := auth.NewMCPAccessToken(fixtureUser.ID, e.resource, oauthTestSigningMaterial, time.Minute)
