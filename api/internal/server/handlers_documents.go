@@ -96,7 +96,7 @@ func (h handlers) createDocument(c *gin.Context) {
 		badRequest(c, "invalid document upload")
 		return
 	}
-	expiresAt, ok := h.requestedExpiry(c, c.PostForm("expires_in"), c.PostForm("expires_at"))
+	options, ok := h.createOptions(c)
 	if !ok {
 		return
 	}
@@ -105,19 +105,13 @@ func (h handlers) createDocument(c *gin.Context) {
 		return
 	}
 	observeHTML("document_create", len(html))
-	var options []repo.DocumentOption
-	if expiresAt != nil {
-		options = append(options, repo.WithExpiry(*expiresAt))
-	}
 	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html, options...)
 	if err != nil {
 		createDocumentErr(c, err)
 		return
 	}
 	incDocument("created", actorType(c))
-	if expiresAt != nil {
-		h.expiryChanged(c, d)
-	}
+	h.createdWithExpiry(c, d)
 	incVersion("created_initial", actorType(c))
 	var granted *defaultGrant
 	if permission != repo.RoleNone {
@@ -142,6 +136,25 @@ func (h handlers) createDocument(c *gin.Context) {
 		DefaultGrant:      granted,
 		ExpiresAt:         d.ExpiresAt,
 	})
+}
+
+// createOptions reads the optional properties of a new document from the
+// form: its expiry. It answers the request, and reports false, when one is
+// wrong.
+func (h handlers) createOptions(c *gin.Context) ([]repo.DocumentOption, bool) {
+	expiresAt, ok := h.requestedExpiry(c, c.PostForm("expires_in"), c.PostForm("expires_at"))
+	if !ok || expiresAt == nil {
+		return nil, ok
+	}
+	return []repo.DocumentOption{repo.WithExpiry(*expiresAt)}, true
+}
+
+// createdWithExpiry counts and logs the expiry of a new document that has
+// one.
+func (h handlers) createdWithExpiry(c *gin.Context, d repo.Document) {
+	if d.ExpiresAt != "" {
+		h.expiryChanged(c, d)
+	}
 }
 
 func createDocumentErr(c *gin.Context, err error) {
