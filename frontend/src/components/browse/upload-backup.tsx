@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -16,9 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import { DocumentFileInput } from "@/components/ui/upload";
 import { DraftNotice } from "@/components/draft-notice";
+import { ExpiryPicker } from "@/components/expiry-picker";
 import { Notice, NoticeAction } from "@/components/ui/notice";
 import { api } from "@/api";
 import { useEditDraft } from "@/lib/edit-drafts";
+import { useExpiryEnabled } from "@/lib/expiry";
 import { errorMessage } from "@/lib/errors";
 import { secretsFound } from "@/lib/secrets";
 import { queryKeys } from "@/lib/queryKeys";
@@ -67,6 +69,10 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
   const typed = useEditDraft("upload-title", "");
   const [file, setFile] = useState<File | null>(null);
+  // The period after which the server deletes the document. Keep is empty.
+  const [expiry, setExpiry] = useState("");
+  const expiryEnabled = useExpiryEnabled();
+  const expiryLabel = useId();
   // The title that a file gives itself, once it is read. It shows as the
   // placeholder, so that it never takes the place of typed words, and it
   // counts only for its own file.
@@ -76,7 +82,9 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   const [secrets, setSecrets] = useState<string>();
   const m = useMutation({
     mutationFn: (sent: { title: string; file: File; allowSecrets: boolean }) =>
-      api.createDocument(sent.title, sent.file, sent.allowSecrets),
+      expiryEnabled && expiry
+        ? api.createDocument(sent.title, sent.file, sent.allowSecrets, expiry)
+        : api.createDocument(sent.title, sent.file, sent.allowSecrets),
     onMutate: () => setSecrets(undefined),
     onSuccess: (r, { title }) => {
       typed.sent(title);
@@ -143,6 +151,17 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
         draft={typed}
         cameBack="Your title from earlier came back. Choose the file again."
       />
+      {expiryEnabled ? (
+        <div className="space-y-1">
+          <div
+            id={expiryLabel}
+            className="text-xs font-medium text-[var(--color-fg-muted)]"
+          >
+            Auto-delete
+          </div>
+          <ExpiryPicker value={expiry} onChange={setExpiry} labelledBy={expiryLabel} />
+        </div>
+      ) : null}
       <DocumentFileInput file={file} onFile={pick} />
       {secrets ? (
         <Notice say={secrets}>
