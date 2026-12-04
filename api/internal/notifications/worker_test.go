@@ -10,6 +10,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 type recordingSender struct {
@@ -48,7 +49,7 @@ func TestOutboxDeliveryPreferencesAndAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, v, err := store.CreateDocument(ctx, owner, "Private", "", []byte("<p>Review</p>"))
+	doc, v, err := store.CreateDocument(ctx, owner, "Private", "", render.HTML, []byte("<p>Review</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,7 @@ func TestEachProviderDeliversOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, v, err := store.CreateDocument(ctx, owner, "Plan", "", []byte("<p>Review</p>"))
+	doc, v, err := store.CreateDocument(ctx, owner, "Plan", "", render.HTML, []byte("<p>Review</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +416,7 @@ func TestDocumentAccessNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _, err := store.CreateDocument(ctx, owner, "Access review", "", []byte("<p>Review</p>"))
+	doc, _, err := store.CreateDocument(ctx, owner, "Access review", "", render.HTML, []byte("<p>Review</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +543,7 @@ func TestDocumentAccessRequestNotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _, err := store.CreateDocument(ctx, owner, "Request review", "", []byte("<p>Private</p>"))
+	doc, _, err := store.CreateDocument(ctx, owner, "Request review", "", render.HTML, []byte("<p>Private</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
 	"github.com/razorpay/slashdocs/api/internal/testdb"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func TestGitHubTokenEncryptionRoundTripAndTamperDetection(t *testing.T) {
@@ -104,7 +105,7 @@ func TestGitHubRawContentNeedsEveryVersionCreatorToReadTheRepository(t *testing.
 			t.Fatal(err)
 		}
 	}
-	doc, ver, err := store.CreateDocument(ctx, users["owner"], "doc", "", []byte("<html></html>"))
+	doc, ver, err := store.CreateDocument(ctx, users["owner"], "doc", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestGitHubRawContentNeedsEveryVersionCreatorToReadTheRepository(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	saDoc, _, err := store.CreateDocument(ctx, auth.Principal{Type: auth.PrincipalServiceAccount, ID: sa.ID}, "agent doc", "", []byte("<html></html>"))
+	saDoc, _, err := store.CreateDocument(ctx, auth.Principal{Type: auth.PrincipalServiceAccount, ID: sa.ID}, "agent doc", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

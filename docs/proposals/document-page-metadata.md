@@ -139,8 +139,12 @@ document's title while it loads, or on its error page.
 
 1. Document head with `twitter:card=summary` and no `og:image`, the
    description, `Cache-Control`, and the `useTitle` fix.
-2. The preview card endpoint, and `og:image` plus `summary_large_image` in the
-   head.
+2. A head on every page: the slashdocs preview image as `og:image` with
+   `summary_large_image`, and "slashdocs document · Sign in to see if you have
+   access" in place of the generic shell on a document page. Without it, link
+   previews of an `org` deployment showed the home page of its parent domain.
+3. The preview card endpoint, which replaces the slashdocs image in the head
+   of a reader.
 
 ## Testing
 

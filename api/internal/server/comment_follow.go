@@ -102,7 +102,7 @@ func (h handlers) followAnchors(ctx context.Context, docID string) (moved []stri
 	if err != nil {
 		return nil, err
 	}
-	now := renderedBodyText(string(live))
+	now := renderedBodyText(string(d.Format.Page(live)))
 	texts := map[int64]*renderedText{}
 	for i, f := range behind {
 		text, ok := texts[f.Seq]
@@ -112,7 +112,7 @@ func (h handlers) followAnchors(ctx context.Context, docID string) (moved []stri
 				return nil, err
 			}
 			if before != nil {
-				t := renderedBodyText(string(before))
+				t := renderedBodyText(string(d.Format.Page(before)))
 				text = &t
 			}
 			texts[f.Seq] = text

@@ -7,6 +7,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func TestGoogleGroupRoleMergesWithDirectAndAnyoneUsingHighestPrecedence(t *testing.T) {
@@ -20,7 +21,7 @@ func TestGoogleGroupRoleMergesWithDirectAndAnyoneUsingHighestPrecedence(t *testi
 	if _, err := store.UpsertGoogleUser(ctx, member.ID, member.Email, "Member", "sub-member", ""); err != nil {
 		t.Fatal(err)
 	}
-	doc, _, err := store.CreateDocument(ctx, owner, "Role precedence", "", []byte("<html></html>"))
+	doc, _, err := store.CreateDocument(ctx, owner, "Role precedence", "", render.HTML, []byte("<html></html>"))
 	if err != nil {
 		t.Fatal(err)
 	}

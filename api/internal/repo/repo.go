@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -180,6 +181,9 @@ type Document struct {
 	Title            string         `json:"title"`
 	Owner            auth.Principal `json:"owner"`
 	CurrentVersionID string         `json:"current_version_id"`
+	// Format is the language of the source of the document. Lists do not
+	// set it.
+	Format render.Format `json:"format,omitempty" swaggertype:"string" example:"markdown"`
 	// Seq is the sequence number of the live document. Lists do not set it.
 	Seq            int64             `json:"seq,omitempty"`
 	ParentFolderID string            `json:"parent_folder_id,omitempty"`
@@ -690,6 +694,28 @@ type CommentUpdate struct {
 type DocumentKVSnapshot struct {
 	Revision int64                      `json:"revision"`
 	Items    map[string]json.RawMessage `json:"items"`
+	// Meta tells, for each key of Items, when it changed last and who
+	// changed it.
+	Meta map[string]DocumentKVMeta `json:"meta"`
+	// Reader is the person who reads the document, or nil for a reader who
+	// is not signed in.
+	Reader *Person `json:"reader"`
+}
+
+// DocumentKVMeta tells when a KV key changed last, and who changed it.
+type DocumentKVMeta struct {
+	UpdatedAt string  `json:"updated_at"`
+	UpdatedBy *Person `json:"updated_by,omitempty"`
+}
+
+// Person is a person as the scripts of a document see them. It holds no
+// email, because the author of a document writes its scripts. Role is the
+// role of a reader on the document.
+type Person struct {
+	ID         string `json:"id"`
+	Name       string `json:"name,omitempty"`
+	PictureURL string `json:"picture_url,omitempty"`
+	Role       Role   `json:"role,omitempty"`
 }
 
 type DocumentKVChange struct {
@@ -775,8 +801,9 @@ type Repository interface {
 	// resolved in one query. Returns ErrNotFound when the folder is missing.
 	FolderAccessChain(ctx context.Context, principal auth.Principal, folderID string) ([]FolderAccess, error)
 	// CreateDocument puts the document in the folder, or at the root when
-	// folderID is empty. It returns ErrNotFound when the folder does not exist.
-	CreateDocument(ctx context.Context, owner auth.Principal, title, folderID string, html []byte, opts ...DocumentOption) (Document, Version, error)
+	// folderID is empty. Its source is in the format for good. It returns
+	// ErrNotFound when the folder does not exist.
+	CreateDocument(ctx context.Context, owner auth.Principal, title, folderID string, format render.Format, source []byte, opts ...DocumentOption) (Document, Version, error)
 	// ListDocuments and SearchDocuments return one page of documents, and
 	// whether more documents follow it.
 	ListDocuments(ctx context.Context, principal auth.Principal, page Page, includeLabels bool) ([]Document, bool, error)

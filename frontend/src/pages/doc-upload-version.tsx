@@ -13,7 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { HtmlFileInput } from "@/components/ui/upload";
+import { DocumentFileInput } from "@/components/ui/upload";
 import { DraftNotice } from "@/components/draft-notice";
 import { Notice, NoticeAction } from "@/components/ui/notice";
 import { api, APIError, type Version } from "@/api";
@@ -27,7 +27,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export function UploadVersionMenuItem({ onSelect }: { onSelect: () => void }) {
   return (
     <DropdownItem onSelect={onSelect}>
-      <Upload className="h-4 w-4" /> Replace with an HTML file
+      <Upload className="h-4 w-4" /> Replace with a file
     </DropdownItem>
   );
 }
@@ -60,7 +60,7 @@ export function UploadVersionSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Replace with an HTML file</SheetTitle>
+          <SheetTitle>Replace with a file</SheetTitle>
         </SheetHeader>
         <SheetBody>
           <UploadVersionForm {...form} onClose={() => onOpenChange(false)} />
@@ -154,7 +154,7 @@ function UploadVersionForm({
         draft={summary}
         cameBack="Your summary from earlier came back. Choose the file again."
       />
-      <HtmlFileInput file={file} onFile={setFile} />
+      <DocumentFileInput file={file} onFile={setFile} />
       {refused ? (
         <Notice say="This document changed after you opened this form.">
           <NoticeAction onClick={() => upload(refused.latest ?? live)}>

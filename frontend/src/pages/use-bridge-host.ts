@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, APIError, type DocumentKVEvent } from "@/api";
+import {
+  api,
+  APIError,
+  type DocumentKVChange,
+  type DocumentKVEvent,
+  type Principal,
+} from "@/api";
 import { useResolvedTheme } from "@/lib/theme";
 import { useCoarsePointer } from "@/lib/use-media-query";
 import { errorMessage } from "@/lib/errors";
@@ -119,7 +125,7 @@ export function useBridgeHost(
       kvRevision.current = detail.revision;
       postToFrame({
         type: "slashdocs:kv-event",
-        detail: { ...detail, source: "sync", operation: "sync" },
+        detail: { ...withoutEmails(detail), source: "sync", operation: "sync" },
       });
     },
     [postToFrame],
@@ -185,6 +191,20 @@ function failure(err: unknown, fallback: string) {
     : { message: errorMessage(err, fallback) };
 }
 
+// withoutEmails gives a KV event or write result with no email of a person:
+// the author of a document writes its scripts, and a script can send what
+// it reads anywhere.
+function withoutEmails<
+  T extends { changes?: DocumentKVChange[]; updated_by?: Principal },
+>(event: T): T {
+  const person = (p?: Principal) => p && { ...p, email: undefined };
+  return {
+    ...event,
+    updated_by: person(event.updated_by),
+    changes: event.changes?.map((c) => ({ ...c, updated_by: person(c.updated_by) })),
+  };
+}
+
 async function answerKV(
   docId: string,
   data: Record<string, unknown>,
@@ -226,7 +246,9 @@ async function answerKV(
     const deleteKeys = Array.isArray(data.delete)
       ? data.delete.filter((key): key is string => typeof key === "string")
       : [];
-    const result = await api.patchDocumentKV(docId, { set, delete: deleteKeys });
+    const result = withoutEmails(
+      await api.patchDocumentKV(docId, { set, delete: deleteKeys }),
+    );
     // The stream can deliver this change before the response arrives.
     const delivered = result.revision <= kvRevision.current;
     remember(result.revision);

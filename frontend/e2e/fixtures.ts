@@ -211,6 +211,7 @@ type DocumentRecord = {
   current_version_id: string;
   seq: number;
   title?: string;
+  format?: string;
   parent_folder_id?: string;
 };
 
@@ -263,14 +264,19 @@ export class SlashdocsAPI {
     this.folderIDs.delete(id);
   }
 
-  async createDocument(title: string, html: string): Promise<DocumentRecord> {
+  // The name of the file gives the format of the source.
+  async createDocument(
+    title: string,
+    html: string,
+    name = "browser-e2e.html",
+  ): Promise<DocumentRecord> {
     const result = await responseJSON<DocumentRecord>(
       await this.request.post("/v1/documents", {
         headers: this.writeHeaders(),
         multipart: {
           title,
           file: {
-            name: "browser-e2e.html",
+            name,
             mimeType: "text/html",
             buffer: Buffer.from(html),
           },
@@ -303,9 +309,10 @@ export class SlashdocsAPI {
         multipart: {
           base_version_id: baseVersionID ?? live!.current_version_id,
           ...(live && { base_seq: String(live.seq) }),
+          // A name with no extension takes the format of the document.
           file: {
-            name: "browser-e2e-v2.html",
-            mimeType: "text/html",
+            name: "browser-e2e-v2",
+            mimeType: "text/plain",
             buffer: Buffer.from(html),
           },
         },
@@ -382,6 +389,14 @@ export class SlashdocsAPI {
       }),
       `comment on ${id}`,
     );
+  }
+
+  async listKV(id: string): Promise<Record<string, unknown>> {
+    const snapshot = await responseJSON<{ items: Record<string, unknown> }>(
+      await this.request.get(`/v1/documents/${id}/kv`),
+      `list KV of ${id}`,
+    );
+    return snapshot.items;
   }
 
   async patchKV(id: string, key: string, value: string) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 func TestNotificationPreferencesArePersonalAndRequireDocumentAccess(t *testing.T) {
@@ -139,7 +140,7 @@ func TestManagedAccessRequestsFollowTheEditorRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inFolder, _, err := e.store.CreateDocument(ctx, fixtureOwner, "In folder", folder.ID, []byte("<h1>In folder</h1>"))
+	inFolder, _, err := e.store.CreateDocument(ctx, fixtureOwner, "In folder", folder.ID, render.HTML, []byte("<h1>In folder</h1>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestManagedAccessRequestsFollowTheEditorRole(t *testing.T) {
 
 func TestDocumentLinksEnforceAccessAndDocumentMembership(t *testing.T) {
 	e := newTestEnv(t)
-	other, ver, err := e.store.CreateDocument(context.Background(), fixtureOwner, "other", "", []byte("<h1>Other</h1>"))
+	other, ver, err := e.store.CreateDocument(context.Background(), fixtureOwner, "other", "", render.HTML, []byte("<h1>Other</h1>"))
 	if err != nil {
 		t.Fatal(err)
 	}

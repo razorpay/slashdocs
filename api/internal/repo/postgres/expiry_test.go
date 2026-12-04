@@ -13,6 +13,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 )
 
 var expiryOwner = auth.Principal{Type: auth.PrincipalUser, ID: "usr_expiry", Email: "expiry@example.com", Name: "Owner"}
@@ -93,11 +94,11 @@ func twoDocuments(t *testing.T, store *pgrepo.Store, opts ...repo.DocumentOption
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, _, err = store.CreateDocument(ctx, expiryOwner, "Scratch notes", "", []byte("<p>scratch</p>"), opts...)
+	root, _, err = store.CreateDocument(ctx, expiryOwner, "Scratch notes", "", render.HTML, []byte("<p>scratch</p>"), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	filed, _, err = store.CreateDocument(ctx, expiryOwner, "Scratch report", folder.ID, []byte("<p>scratch</p>"), opts...)
+	filed, _, err = store.CreateDocument(ctx, expiryOwner, "Scratch report", folder.ID, render.HTML, []byte("<p>scratch</p>"), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestADocumentWithoutAnExpiryHasNone(t *testing.T) {
 func TestChangeDocumentSetsAndRemovesTheExpiry(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", []byte("<p>scratch</p>"))
+	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", render.HTML, []byte("<p>scratch</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +188,7 @@ func TestChangeDocumentSetsAndRemovesTheExpiry(t *testing.T) {
 func TestAChangeForLaterOnlyNeverMovesTheExpirySooner(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", []byte("<p>scratch</p>"))
+	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", render.HTML, []byte("<p>scratch</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +231,7 @@ func TestAChangeForLaterOnlyNeverMovesTheExpirySooner(t *testing.T) {
 func TestEditorsChangeTheExpiryAFewTimesUntilTheOwnerSetsIt(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", []byte("<p>scratch</p>"), repo.WithExpiry(fromNow(1)))
+	doc, _, err := store.CreateDocument(ctx, expiryOwner, "Scratch", "", render.HTML, []byte("<p>scratch</p>"), repo.WithExpiry(fromNow(1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +292,7 @@ func number(t *testing.T, store *pgrepo.Store, query string, args ...any) int {
 func scratch(t *testing.T, store *pgrepo.Store, title string, expired int) repo.Document {
 	t.Helper()
 	ctx := context.Background()
-	doc, ver, err := store.CreateDocument(ctx, expiryOwner, title, "", []byte("<p>scratch</p>"))
+	doc, ver, err := store.CreateDocument(ctx, expiryOwner, title, "", render.HTML, []byte("<p>scratch</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -896,7 +897,7 @@ func TestAnOwnerWhoRemovesTheExpiryDuringTheSweepKeepsTheDocument(t *testing.T) 
 func TestAWriteAfterTheDeleteLeavesNoBlob(t *testing.T) {
 	ctx := context.Background()
 	store, _, blobs := servers(t)
-	doc, ver, err := store.CreateDocument(ctx, expiryOwner, "Late write", "", []byte("<p>one</p>"))
+	doc, ver, err := store.CreateDocument(ctx, expiryOwner, "Late write", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -226,14 +227,10 @@ func (h handlers) listComments(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
-	placementVersionID := versionID
-	if placementVersionID == "" {
-		d, err := h.deps.repository.GetDocument(c.Request.Context(), c.Param("id"))
-		if err == nil {
-			placementVersionID = d.CurrentVersionID
-		}
-	}
-	threads := commentsJSON(items, placementVersionID, h.placementOf(c.Request.Context(), placementVersionID), *current(c))
+	// Without the document, the comments are attached.
+	d, _ := h.deps.repository.GetDocument(c.Request.Context(), c.Param("id"))
+	placementVersionID := cmp.Or(versionID, d.CurrentVersionID)
+	threads := commentsJSON(items, placementVersionID, h.placementOf(c.Request.Context(), d.Format, placementVersionID), *current(c))
 	if !h.markUnread(c, threads) {
 		return
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	"github.com/razorpay/slashdocs/api/internal/repo"
 	pgrepo "github.com/razorpay/slashdocs/api/internal/repo/postgres"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -45,7 +46,7 @@ func text(t *testing.T, store *pgrepo.Store, query string, args ...any) string {
 func TestAServerThatReadsDuringSealsGivesTheTextOfTheOther(t *testing.T) {
 	ctx := context.Background()
 	a, b, _ := servers(t)
-	doc, _, err := a.CreateDocument(ctx, liveOwner, "Two servers", "", []byte("<p></p>"))
+	doc, _, err := a.CreateDocument(ctx, liveOwner, "Two servers", "", render.HTML, []byte("<p></p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestAServerThatReadsDuringSealsGivesTheTextOfTheOther(t *testing.T) {
 func TestPushOnAVersionFromBeforeTheLogKeepsTheVersionsAfterIt(t *testing.T) {
 	ctx := context.Background()
 	a, fresh, _ := servers(t)
-	doc, v1, err := a.CreateDocument(ctx, liveOwner, "Old", "", []byte("<p>one</p><p>two</p>"))
+	doc, v1, err := a.CreateDocument(ctx, liveOwner, "Old", "", render.HTML, []byte("<p>one</p><p>two</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestPushOnAVersionFromBeforeTheLogKeepsTheVersionsAfterIt(t *testing.T) {
 func TestASeqTooFarBehindIsStale(t *testing.T) {
 	ctx := context.Background()
 	a, fresh, _ := servers(t)
-	doc, _, err := a.CreateDocument(ctx, liveOwner, "Far", "", []byte("<p>one</p>"))
+	doc, _, err := a.CreateDocument(ctx, liveOwner, "Far", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ func TestASeqTooFarBehindIsStale(t *testing.T) {
 func TestRetryAfterALargePushGetsTheFirstAnswer(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Retry", "", []byte("<p>one</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Retry", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestAVersionThatCannotBeSealedDoesNotStopTheOthers(t *testing.T) {
 	a, fresh, blobs := servers(t)
 	var versions []string
 	for i := range 3 {
-		doc, _, err := a.CreateDocument(ctx, liveOwner, fmt.Sprintf("Idle %d", i), "", []byte("<p>one</p>"))
+		doc, _, err := a.CreateDocument(ctx, liveOwner, fmt.Sprintf("Idle %d", i), "", render.HTML, []byte("<p>one</p>"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +246,7 @@ func TestAVersionThatCannotBeSealedDoesNotStopTheOthers(t *testing.T) {
 func TestTheTaskSealsAnOpenVersionThatIsNotCurrent(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Stray", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Stray", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +272,7 @@ func TestTheTaskSealsAnOpenVersionThatIsNotCurrent(t *testing.T) {
 func TestASittingThatChangesNothingIsNotAVersion(t *testing.T) {
 	ctx := context.Background()
 	a, fresh, _ := servers(t)
-	doc, v1, err := a.CreateDocument(ctx, liveOwner, "Undo", "", []byte("<p>one</p>"))
+	doc, v1, err := a.CreateDocument(ctx, liveOwner, "Undo", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +344,7 @@ func TestASittingThatChangesNothingIsNotAVersion(t *testing.T) {
 func TestPushAfterASittingThatChangesNothingIsOnTheVersionBefore(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Undo", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +368,7 @@ func TestPushAfterASittingThatChangesNothingIsOnTheVersionBefore(t *testing.T) {
 func TestASealJoinsALimitedCountOfSummaries(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Summaries", "", []byte("<p></p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Summaries", "", render.HTML, []byte("<p></p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +397,7 @@ func TestASealJoinsALimitedCountOfSummaries(t *testing.T) {
 func TestPushFromAPullOfAnOpenVersionKeepsTheTextTypedAfterIt(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Pull", "", []byte("<p>one</p><p>end</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Pull", "", render.HTML, []byte("<p>one</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +469,7 @@ func TestPushFromAPullOfAnOpenVersionKeepsTheTextTypedAfterIt(t *testing.T) {
 func TestPushOfTheDocumentAsItIsMakesNoVersion(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Same", "", []byte("<p>one</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Same", "", render.HTML, []byte("<p>one</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +515,7 @@ func TestAnUnchangedPushOfAnOlderFileAnswersItsBase(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 	const pulled = "<p>one</p><p>end</p>"
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Base", "", []byte(pulled))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Base", "", render.HTML, []byte(pulled))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +554,7 @@ func TestAnUnchangedPushOfAnOlderFileAnswersItsBase(t *testing.T) {
 func TestPushFromAPullOfASittingThatWasDiscardedIsOnItsSeq(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Gone", "", []byte("<p>one</p><p>end</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Gone", "", render.HTML, []byte("<p>one</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +599,7 @@ func TestPushFromAPullOfASittingThatWasDiscardedIsOnItsSeq(t *testing.T) {
 func TestAPersonCanTypeWhileAPushIsMade(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Lock", "", []byte("<p>one</p><p>end</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Lock", "", render.HTML, []byte("<p>one</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +629,7 @@ func TestAPersonCanTypeWhileAPushIsMade(t *testing.T) {
 func TestTheListOfVersionsShowsTheOpenVersionAsItIsNow(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "List", "", []byte("<p>one</p><p>end</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "List", "", render.HTML, []byte("<p>one</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +681,7 @@ func TestTheListOfVersionsShowsTheOpenVersionAsItIsNow(t *testing.T) {
 func TestHistoryShowsOneRowForASittingThatAPushCut(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Sitting", "", []byte("<p>one</p><p>end</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Sitting", "", render.HTML, []byte("<p>one</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -735,7 +736,7 @@ func TestHistoryShowsOneRowForASittingThatAPushCut(t *testing.T) {
 func TestARefusedPushNamesTheTextOfOtherPeople(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Text", "", []byte("<p>The <b>TTL</b> is 10 minutes.</p><p>end</p>"))
+	doc, v1, err := store.CreateDocument(ctx, liveOwner, "Text", "", render.HTML, []byte("<p>The <b>TTL</b> is 10 minutes.</p><p>end</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,7 +759,7 @@ func TestARefusedPushNamesTheTextOfOtherPeople(t *testing.T) {
 func TestTheLogHoldsNoReplacementThatChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Normal", "", []byte("<p>abc</p>"))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Normal", "", render.HTML, []byte("<p>abc</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +810,7 @@ func TestAnOperationBehindOnALargeDocumentIsNotStale(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 	large := "<p>one</p><p>" + strings.Repeat("large ", 5<<20/6) + "</p>"
-	doc, _, err := store.CreateDocument(ctx, liveOwner, "Large", "", []byte(large))
+	doc, _, err := store.CreateDocument(ctx, liveOwner, "Large", "", render.HTML, []byte(large))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@
 -- indexes that are done: IF NOT EXISTS passes over them at the next start.
 -- A build stops the writes to its table while it reads the table.
 --
--- The indexes are not built CONCURRENTLY, for the reason that migration 48
+-- The indexes are not built CONCURRENTLY, for the reason that migration 49
 -- gives.
 SET lock_timeout = '10s';
 CREATE INDEX IF NOT EXISTS idx_versions_parent ON versions(parent_version_id);
