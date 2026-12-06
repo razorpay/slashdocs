@@ -146,7 +146,7 @@ jobs:
           npm run build --prefix frontend
 
       - name: Download the signed CLI binaries
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: cli-binaries
           path: dist-cli
