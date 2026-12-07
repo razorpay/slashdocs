@@ -46,10 +46,11 @@ import type {
   ScriptChange,
 } from "../../bridge/source-pieces";
 
+// E is not one: the frame also runs the scripts of the document, and only
+// the reader starts Edit mode.
 const FORWARDED_KEYS = new Set<string>([
   "Escape",
   "?",
-  "e",
   ...CHORD_KEYS.map((item) => item.key),
   // The keys that go from thread to thread.
   "n",

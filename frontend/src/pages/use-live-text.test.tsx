@@ -1088,14 +1088,14 @@ describe("a reader whose frame shows what its regions cannot write", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("loads the document again, and sends nothing, when a change comes from the frame", async () => {
+  it("takes no change from the frame outside Edit mode: it neither loads again nor sends", async () => {
     const send = vi.spyOn(api, "sendOps");
     const { reload, key } = pushed();
     await act(() => vi.advanceTimersByTimeAsync(0));
 
     await key();
 
-    expect(reload).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -1178,6 +1178,41 @@ describe("a frame that loads itself again", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
 
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("takes no change from the frame outside Edit mode, before the reader typed", async () => {
+    const { result, send, take, frame, rerender } = await reading();
+    take.mockClear();
+    // A script of the document tells of edits, and answers for them too.
+    frame.regions = [second("Try it now.")];
+    frame.edits = 1;
+
+    act(() => result.current.changed({ ...frame }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    rerender({ latest: 3 });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(kept()).toBeUndefined();
+  });
+
+  it("sends the text that an editor typed after they leave Edit mode", async () => {
+    const send = vi.spyOn(api, "sendOps").mockResolvedValue(sent(2));
+    const { result, frame, rerender } = setup();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    frame.regions = [second("Try it now.")];
+    frame.edits = 1;
+
+    act(() => result.current.changed({ ...frame }));
+    rerender({ editing: false });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "doc_1",
+      expect.objectContaining({
+        replacements: [{ start: 21, end: 24, old_html: "it.", new_html: "it now." }],
+      }),
+    );
   });
 
   it("sends the last draft of an editor, with no answer of the frame", async () => {
@@ -2213,7 +2248,8 @@ describe("a page that the reader leaves", () => {
     });
 
     it("sends the text of a reader who typed and left Edit mode", async () => {
-      const { order, unload } = await unloading({ editing: false });
+      const { order, unload, rerender } = await unloading();
+      rerender({ editing: false });
 
       await unload();
 
