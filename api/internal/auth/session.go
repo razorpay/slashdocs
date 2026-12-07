@@ -12,6 +12,9 @@ import (
 
 const audSession = "session"
 
+// SessionTTL is how long a sign-in lasts.
+const SessionTTL = 30 * 24 * time.Hour
+
 // SessionCookieName names the browser session cookie. Over HTTPS it has the
 // __Host- prefix: browsers then accept it only when it is Secure, host-only,
 // and Path=/, so a sibling subdomain can neither set nor shadow it. Plain
@@ -39,7 +42,7 @@ type signedPayload struct {
 }
 
 func (s SessionCodec) Sign(userID string) string {
-	return s.SignForAudience(userID, audSession, 30*24*time.Hour)
+	return s.SignForAudience(userID, audSession, SessionTTL)
 }
 
 func (s SessionCodec) SignForAudience(userID, audience string, ttl time.Duration) string {

@@ -1,12 +1,5 @@
 package server
 
-import "time"
-
-// Cookie / session
-const (
-	sessionTTLSeconds = int(30 * 24 * time.Hour / time.Second) // 30 days
-)
-
 // Auth modes
 const (
 	authModeWeb = "web"

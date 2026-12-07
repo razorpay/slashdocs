@@ -459,7 +459,7 @@ func (h handlers) logout(c *gin.Context) {
 }
 
 func (h handlers) setSessionCookie(c *gin.Context, p auth.Principal) {
-	h.writeSessionCookie(c, (auth.SessionCodec{Secret: []byte(h.deps.sessionSecret)}).Sign(p.ID), sessionTTLSeconds)
+	h.writeSessionCookie(c, (auth.SessionCodec{Secret: []byte(h.deps.sessionSecret)}).Sign(p.ID), int(auth.SessionTTL/time.Second))
 }
 
 // writeSessionCookie sets the session cookie. A negative maxAge deletes it.
