@@ -459,6 +459,7 @@ const docTemplate = `{
                         "cookieAuth": []
                     }
                 ],
+                "description": "When the document looks like a security incident, the server does not apply the default sharing, and security_notice says so.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -479,10 +480,16 @@ const docTemplate = `{
                     },
                     {
                         "type": "file",
-                        "description": "Single-file HTML",
+                        "description": "The source of the document: single-file HTML, or a file in another format",
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The format of the source, for good: html, markdown, mdx, text, csv, tsv, notebook, or a programming language such as go. The default is the format of the file name, and html for a name of no known format.",
+                        "name": "format",
+                        "in": "formData"
                     },
                     {
                         "type": "string",
@@ -495,6 +502,12 @@ const docTemplate = `{
                         "description": "Default sharing applied at create: viewer, commenter, editor or private. Overrides the server-wide default.",
                         "name": "default_permission",
                         "in": "formData"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep the secrets that the server finds in the file, such as API keys. Without it, a file with secrets gets 422 secrets_detected.",
+                        "name": "allow_secrets",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -502,6 +515,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/server.createDocumentResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
                         }
                     }
                 }
@@ -1978,6 +1997,12 @@ const docTemplate = `{
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep the secrets that the file adds, such as API keys. Without it, a file that adds secrets gets 422 secrets_detected. Secrets that the base version has do not count.",
+                        "name": "allow_secrets",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -2071,7 +2096,7 @@ const docTemplate = `{
                         "cookieAuth": []
                     }
                 ],
-                "description": "Gives the content of the version. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.",
+                "description": "Gives the source of the version, in the format of the document. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.",
                 "produces": [
                     "text/html"
                 ],
@@ -3109,6 +3134,11 @@ const docTemplate = `{
                 "current_version_id": {
                     "type": "string"
                 },
+                "format": {
+                    "description": "Format is the language of the source of the document. Lists do not\nset it.",
+                    "type": "string",
+                    "example": "markdown"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -3869,6 +3899,9 @@ const docTemplate = `{
                 },
                 "permission_warning": {
                     "$ref": "#/definitions/server.permissionWarning"
+                },
+                "security_notice": {
+                    "$ref": "#/definitions/server.securityNotice"
                 }
             }
         },
@@ -3938,6 +3971,14 @@ const docTemplate = `{
                 "rebased": {
                     "description": "Rebased is set when the document changed after the base of the upload,\nso the new version also holds the changes of other writers, and is\nnot the uploaded file.",
                     "type": "boolean"
+                },
+                "security_notice": {
+                    "description": "SecurityNotice is set when the version looks like a security\nincident. Access does not change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/server.securityNotice"
+                        }
+                    ]
                 },
                 "seq": {
                     "description": "Seq is the seq of the new version.",
@@ -4036,6 +4077,10 @@ const docTemplate = `{
         "server.editDocumentRequest": {
             "type": "object",
             "properties": {
+                "allow_secrets": {
+                    "description": "AllowSecrets keeps the secrets that the edits add, such as API keys.\nWithout it, edits that add secrets get 422 secrets_detected.",
+                    "type": "boolean"
+                },
                 "change_summary": {
                     "type": "string"
                 },
@@ -4065,6 +4110,14 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "security_notice": {
+                    "description": "SecurityNotice is set when the new text looks like a security\nincident. Access does not change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/server.securityNotice"
+                        }
+                    ]
                 },
                 "sha256": {
                     "type": "string"
@@ -4559,6 +4612,17 @@ const docTemplate = `{
             "properties": {
                 "change_summary": {
                     "type": "string"
+                }
+            }
+        },
+        "server.securityNotice": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "private": {
+                    "type": "boolean"
                 }
             }
         },

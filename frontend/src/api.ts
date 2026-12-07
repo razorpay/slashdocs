@@ -22,6 +22,9 @@ export type Document = {
   title: string;
   owner?: Principal;
   current_version_id?: string;
+  // The language of the source: html, or another format, such as markdown,
+  // which the server shows as a page.
+  format?: string;
   // The sequence number of the live document: each operation on it gets the
   // next one.
   seq?: number;
@@ -62,7 +65,14 @@ export type Version = {
 // the change made. unchanged says that the content was the same already:
 // the answer is then the current version, and no version was made. seq is
 // the seq of the document with the change.
-export type SavedVersion = Version & { seq: number; unchanged?: boolean };
+// The server sets security_notice when the content looks like a security
+// incident. private says that it kept a new document private.
+export type SecurityNotice = { message: string; private: boolean };
+export type SavedVersion = Version & {
+  seq: number;
+  unchanged?: boolean;
+  security_notice?: SecurityNotice;
+};
 // The changes of a document after a seq, up to seq, which version_id holds.
 // ops are the operations between the two, in order: the replacements of
 // each one are at UTF-8 byte offsets of the source before it. typed says
@@ -288,9 +298,18 @@ export type Pin = {
   resource_type: "document" | "folder";
   resource_id: string;
 };
+// A person as the scripts of a document see them: no email.
+export type DocumentPerson = {
+  id: string;
+  name?: string;
+  picture_url?: string;
+  role?: "viewer" | "commenter" | "editor" | "owner";
+};
 export type DocumentKVSnapshot = {
   revision: number;
   items: Record<string, unknown>;
+  meta?: Record<string, { updated_at: string; updated_by?: DocumentPerson }>;
+  reader?: DocumentPerson | null;
 };
 export type DocumentKVChange = {
   key: string;
@@ -530,16 +549,21 @@ export const api = {
     request<{ items: UserPrincipal[] }>(`/v1/users?q=${encodeURIComponent(q)}`),
   searchGoogleGroups: (q: string) =>
     request<{ items: GoogleGroup[] }>(`/v1/google-groups?q=${encodeURIComponent(q)}`),
-  createDocument: (title: string, file: File) => {
+  // allowSecrets keeps the secrets, such as API keys, that the server finds
+  // in the file. Without it, the server refuses such a file with
+  // secrets_detected.
+  createDocument: (title: string, file: File, allowSecrets = false) => {
     const fd = new FormData();
     fd.set("title", title);
     fd.set("file", file);
+    if (allowSecrets) fd.set("allow_secrets", "true");
     return request<{
       id: string;
       current_version_id: string;
       // Present when the server applied its configured default sharing
       // grant to the new document.
       default_grant?: { grant_id: string; role: string };
+      security_notice?: SecurityNotice;
     }>("/v1/documents", {
       method: "POST",
       body: fd,
@@ -555,9 +579,11 @@ export const api = {
     base: { version: string; seq?: number },
     summary: string,
     file: File,
+    allowSecrets = false,
   ) => {
     const fd = new FormData();
     fd.set("base_version_id", base.version);
+    if (allowSecrets) fd.set("allow_secrets", "true");
     if (base.seq !== undefined) fd.set("base_seq", String(base.seq));
     fd.set("change_summary", summary);
     fd.set("file", file);

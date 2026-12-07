@@ -617,6 +617,45 @@ The webhook URL and the Slack token both grant posting rights, so keep them in
 a secret store. The server needs outbound HTTPS to `chat.googleapis.com` or
 `slack.com`.
 
+### Upload safety checks
+
+Every server refuses an upload that adds secrets, such as API keys, tokens or
+private keys. The answer is 422 `secrets_detected`, which names each secret by
+kind and line, never by value. A secret that the base version already has does
+not count again. The writer can keep the secrets on purpose: the API takes
+`allow_secrets=true`, the CLI takes `--force`, the MCP write tools take
+`force`, and the web app shows "Upload anyway". The CLI makes the same check
+before it sends a new document.
+
+The safety check is on when a System One decision model is set (see the
+first table). On each create, version upload and edit, it asks the model two
+yes/no questions in one call: does the new visible text hold a secret, and
+does it describe a security incident. The model gets only the text that a
+version or an edit adds. A secret refuses the write with `secrets_detected`,
+like a pattern match, and the same override keeps it. A new document that
+describes an incident gets no default sharing, and `security_notice` in the
+answer tells the writer. A version or an edit changes no access and only gets
+the notice. The check divides a long text into parts and asks about them in
+parallel. A text that needs more parts than the limit counts as an incident.
+When the model fails or is too slow, the write continues with its normal
+sharing, and the server logs a warning. The logs hold the decision, never the
+text.
+
+| Variable                               | Default        | Description                                                                                                                                                                               |
+| -------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SLASHDOCS_SYSTEM_ONE_URL`             | unset          | Full endpoint of a System One decision model, for example `https://host/v1/systemone`. A gateway can put a route before `/v1/systemone`. Unset turns the safety check off. Must be https. |
+| `SLASHDOCS_SYSTEM_ONE_API_KEY`         | unset          | Bearer key of the endpoint. Required with the URL: startup fails without it. Keep it in your secret store.                                                                                |
+| `SLASHDOCS_SYSTEM_ONE_PRIMARY_MODEL`   | `mash-s1-dot1` | Decision model that answers first. The default runs in-house, so the text of documents stays with you.                                                                                    |
+| `SLASHDOCS_SYSTEM_ONE_SECONDARY_MODEL` | unset          | Decision model that answers when the primary model fails, within the same time limit. It uses the same URL and key. Unset means no secondary model.                                       |
+
+| Variable                                       | Default  | Description                                                  |
+| ---------------------------------------------- | -------- | ------------------------------------------------------------ |
+| `SLASHDOCS_SAFETY_CHECK_THRESHOLD`             | `0.8`    | Lowest probability that counts as a yes, for both questions. |
+| `SLASHDOCS_SAFETY_CHECK_INCIDENT_INSTRUCTIONS` | built in | The yes/no question about a security incident.               |
+| `SLASHDOCS_SAFETY_CHECK_SECRETS_INSTRUCTIONS`  | built in | The yes/no question about secrets.                           |
+| `SLASHDOCS_SAFETY_CHECK_TIMEOUT`               | `4s`     | Hard limit for the whole check, all parts included.          |
+| `SLASHDOCS_SAFETY_CHECK_MAX_PARTS`             | `8`      | Most parts of about 6,000 characters that one write can use. |
+
 ### Optional
 
 | Variable                                    | Default     | Purpose                                                                                                                                                                                                                                                                                             |
@@ -795,25 +834,29 @@ configured for the server.
 
 ## Document titles and link previews
 
-For a document page (`/app/d/:id`), the server also puts the document's title,
-a short description and Open Graph tags into `index.html`, so that browser
-tabs, bookmarks and link previews show the document before the app loads. The
-description is the start of the document's text, or the owner and the date of
-the last version when the text is not indexed yet. Sensitive values such as
-one-time codes are redacted from the description.
+Every page of the web app gets a title, a description and Open Graph tags in
+`index.html`, so that browser tabs, bookmarks and link previews name the page
+before the app loads. With `SLASHDOCS_APP_ORIGIN` set, link previews also show
+the slashdocs preview image.
 
-Only a caller who may read the document gets them. Everyone else, including a
-chat app that fetches the link to preview it, gets the generic page. On a
-`public` deployment, a document shared with everyone therefore previews in any
-chat app; on an `org` deployment, link previews stay generic, because the app
-that fetches the link is not signed in. There, the Slack app can still preview
-documents that everyone in the organization can open (see [Slack link
+A caller who may read a document gets the document's title and a short
+description on its page (`/app/d/:id`). The description is the start of the
+document's text, or the owner and the date of the last version when the text
+is not indexed yet. Sensitive values such as one-time codes are redacted from
+the description.
+
+Everyone else, including a chat app that fetches the link to preview it, gets
+"slashdocs document · Sign in to see if you have access". On a `public`
+deployment, a document shared with everyone therefore previews in any chat
+app. On an `org` deployment, link previews do not name the document, because
+the app that fetches the link is not signed in. There, the Slack app can still
+preview documents that everyone in the organization can open (see [Slack link
 previews](comment-notifications.md#slack-link-previews)). `og:url` needs
 `SLASHDOCS_APP_ORIGIN`.
 
 Document pages are sent with `Cache-Control: private, no-cache`, because their
 content depends on who asks. If the lookups take longer than a second, the
-server sends the generic page. With Google Groups enabled, a reader whose access
+page does not name the document. With Google Groups enabled, a reader whose access
 comes from a group gets the document's head only while their memberships are
 cached; the page never asks the directory.
 

@@ -20,6 +20,7 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/kvevents"
 	"github.com/razorpay/slashdocs/api/internal/notifications"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/api/internal/safety"
 	"github.com/razorpay/slashdocs/api/internal/webhooks"
 )
 
@@ -108,6 +109,9 @@ type dependencies struct {
 	// frontendBuild names the build of frontend. The pages of another build
 	// load again.
 	frontendBuild string
+	// safety asks whether a write describes a security incident or holds a
+	// secret. It is nil when the check is off.
+	safety *safety.Checker
 }
 
 // Option configures the Server.
@@ -315,6 +319,7 @@ func (s *Server) routes(deps dependencies) {
 	s.engine.GET("/install.sh", h.installScript)
 	s.engine.GET("/skills/:name/SKILL.md", h.downloadSkill)
 	s.engine.GET("/cli/:os/:arch", h.downloadCLI)
+	s.engine.GET("/cli/bridge/:os/:arch", h.downloadBridgeCLI)
 	registerAPIDocsRoutes(s.engine, deps)
 	s.engine.GET("/v/:id/:version_id", h.renderVersion)
 	s.engine.GET("/print/:id/:version_id", h.renderPrintVersion)
@@ -471,14 +476,21 @@ type handlers struct{ deps dependencies }
 const principalContextKey = "principal"
 
 func (h handlers) needDocRole(c *gin.Context, docID string, need repo.Role) bool {
+	_, ok := h.docRole(c, docID, need)
+	return ok
+}
+
+// docRole returns the role of the caller on a document when it is need or
+// more. Otherwise it answers the caller as needDocRole does.
+func (h handlers) docRole(c *gin.Context, docID string, need repo.Role) (repo.Role, bool) {
 	role, err := h.deps.repository.RoleForDocument(c.Request.Context(), *current(c), docID)
 	if err != nil {
 		// A lookup failure is a server fault, not a permission verdict.
 		internalErr(c, err)
-		return false
+		return role, false
 	}
 	if atLeast(role, need) {
-		return true
+		return role, true
 	}
 	// RoleNone also means that the document does not exist. Then the answer
 	// is 404, which GET /v1/documents/{id} already gives to every caller.
@@ -490,7 +502,7 @@ func (h handlers) needDocRole(c *gin.Context, docID string, need repo.Role) bool
 	default:
 		denyDocRole(c, need)
 	}
-	return false
+	return role, false
 }
 
 // denyDocRole answers a caller whose role on a document is less than need.

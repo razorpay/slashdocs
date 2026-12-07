@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,9 @@ type createVersionResponse struct {
 	Rebased bool `json:"rebased"`
 	// Seq is the seq of the new version.
 	Seq int64 `json:"seq"`
+	// SecurityNotice is set when the version looks like a security
+	// incident. Access does not change.
+	SecurityNotice *securityNotice `json:"security_notice,omitempty"`
 	// Unchanged is set when the content is the document as it is. No
 	// version was made, and the response names the current version.
 	Unchanged bool `json:"unchanged,omitempty"`
@@ -63,6 +67,9 @@ func savedStatus(onto repo.SavedOn) int {
 type editDocumentRequest struct {
 	ChangeSummary string          `json:"change_summary,omitempty"`
 	Edits         []textedit.Edit `json:"edits"`
+	// AllowSecrets keeps the secrets that the edits add, such as API keys.
+	// Without it, edits that add secrets get 422 secrets_detected.
+	AllowSecrets bool `json:"allow_secrets,omitempty"`
 }
 
 // editDocumentResponse is the payload of POST /v1/documents/{id}/edits.
@@ -74,6 +81,9 @@ type editDocumentResponse struct {
 	// BaseVersionID is the version before the new version.
 	BaseVersionID string `json:"base_version_id"`
 	EditsApplied  int    `json:"edits_applied"`
+	// SecurityNotice is set when the new text looks like a security
+	// incident. Access does not change.
+	SecurityNotice *securityNotice `json:"security_notice,omitempty"`
 	// Unchanged is set when the edits left the document as it is. No version
 	// was made, and the response names the current version.
 	Unchanged bool `json:"unchanged,omitempty"`
@@ -123,6 +133,7 @@ type renderTokenResponse struct {
 // @Param base_seq formData int false "Seq of the base version that the file was made from, from the X-Slashdocs-Seq header of its HTML. Necessary when that version was open."
 // @Description Saves the uploaded HTML, which must be valid UTF-8, as a new version. When people changed the document after the base, the changes from the base to the upload move onto the live document, and the response has rebased set: the new version is then not the uploaded file. When the upload changes text that people changed after the base, the response is 409 version_conflict and their text stays: get the document and make the change again. details.text, when set, is the sentence that holds that text, in plain words, so that a person can find the place. When the upload is the document as it is, the response is 200 with unchanged set and the current version: no version is made. The base is the content of the base version, when the request has no base_seq or the seq of that version. With a base_seq before the seq of the base version, the base is the document at base_seq: the file was made from the version while it was open. The response is 409 stale when the base is an open version with no base_seq, or when the server no longer has the document at base_seq. It is 422 base_version_not_found when base_version_id is not a version of the document.
 // @Param file formData file true "HTML file"
+// @Param allow_secrets formData bool false "Keep the secrets that the file adds, such as API keys. Without it, a file that adds secrets gets 422 secrets_detected. Secrets that the base version has do not count."
 // @Success 201 {object} createVersionResponse
 // @Success 200 {object} createVersionResponse
 // @Failure 400 {object} errorEnvelope
@@ -158,9 +169,24 @@ func (h handlers) createVersion(c *gin.Context) {
 		badRequest(c, errHTMLNotUTF8)
 		return
 	}
+	if !h.fileFitsFormat(c, docID) {
+		return
+	}
 	observeHTML("version_create", len(html))
 	summary := strings.TrimSpace(c.PostForm("change_summary"))
+	allowSecrets := c.PostForm(allowSecretsField) == "true"
+	// The model gets only the text that the upload adds to its base, so a
+	// secret that the writer chose to keep does not count again.
+	verdict := h.checkSafety(c, func() string { return h.addedText(c, docID, base, html) })
+	if refused, ok := asSecretsError(verdict.refuseSecrets(allowSecrets)); ok {
+		h.logSafety(c, verdict, docID, "")
+		secretsDetected(c, refused)
+		return
+	}
 	v, onto, err := h.deps.repository.SaveVersion(c.Request.Context(), docID, base, baseSeq, *current(c), func(old []byte) ([]byte, string, error) {
+		if err := checkSecrets(allowSecrets, old, html); err != nil {
+			return nil, "", err
+		}
 		// An upload without a change summary is named by what a reader sees
 		// change from its base version, as a sitting is.
 		if summary == "" {
@@ -172,11 +198,44 @@ func (h handlers) createVersion(c *gin.Context) {
 		h.editFailed(c, err)
 		return
 	}
+	var notice *securityNotice
 	if !onto.Unchanged {
 		incVersion("created", actorType(c))
 		h.followLater(c, docID)
+		h.logSafety(c, verdict, docID, v.ID)
+		notice = versionNotice(verdict)
 	}
-	c.JSON(savedStatus(onto), createVersionResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, Rebased: onto.Rebased, Seq: v.Seq, Unchanged: onto.Unchanged})
+	c.JSON(savedStatus(onto), createVersionResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, Rebased: onto.Rebased, Seq: v.Seq, Unchanged: onto.Unchanged, SecurityNotice: notice})
+}
+
+// fileFitsFormat refuses a file whose extension names another kind of page
+// than the document's. A document keeps its format, so a CSV file in a
+// Markdown document would show as broken Markdown. Code of one language in
+// a document of another, such as .sql for mysql, makes the same listing. A
+// file of no known extension takes the format of the document.
+func (h handlers) fileFitsFormat(c *gin.Context, docID string) bool {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return true
+	}
+	format, known := render.FormatOfFile(file.Filename)
+	if !known {
+		return true
+	}
+	d, err := h.deps.repository.GetDocument(c.Request.Context(), docID)
+	if err != nil {
+		internalErr(c, err)
+		return false
+	}
+	if format.Kind() != d.Format.Kind() {
+		takes := "." + d.Format.Ext() + " files"
+		if d.Format.Kind() == render.Text {
+			takes = "code or text files"
+		}
+		badRequest(c, "This document takes "+takes+", not ."+format.Ext()+" files.")
+		return false
+	}
+	return true
 }
 
 // errHTMLNotUTF8 refuses an upload: the live document is always valid UTF-8.
@@ -214,20 +273,39 @@ func (h handlers) editDocument(c *gin.Context) {
 	if summary == "" {
 		summary = textedit.Summary(in.Edits)
 	}
+	// The model gets only the text that the edits put in.
+	verdict := h.checkSafety(c, func() string {
+		var added strings.Builder
+		for _, e := range in.Edits {
+			added.WriteString(e.NewString + "\n")
+		}
+		return textedit.AddedText(nil, []byte(added.String()))
+	})
+	if refused, ok := asSecretsError(verdict.refuseSecrets(in.AllowSecrets)); ok {
+		h.logSafety(c, verdict, docID, "")
+		secretsDetected(c, refused)
+		return
+	}
 	v, onto, err := h.deps.repository.SaveVersion(c.Request.Context(), docID, "", nil, *current(c), func(base []byte) ([]byte, string, error) {
 		edited, err := textedit.Apply(base, in.Edits)
 		observeHTML("version_edit", len(edited))
-		return edited, summary, err
+		if err != nil {
+			return edited, summary, err
+		}
+		return edited, summary, checkSecrets(in.AllowSecrets, base, edited)
 	})
 	if err != nil {
 		h.editFailed(c, err)
 		return
 	}
+	var notice *securityNotice
 	if !onto.Unchanged {
 		incVersion("edited", actorType(c))
 		h.followLater(c, docID)
+		h.logSafety(c, verdict, docID, v.ID)
+		notice = versionNotice(verdict)
 	}
-	c.JSON(savedStatus(onto), editDocumentResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, EditsApplied: len(in.Edits), Unchanged: onto.Unchanged})
+	c.JSON(savedStatus(onto), editDocumentResponse{ID: v.ID, Number: v.Number, SHA256: v.SHA256, ChangeSummary: v.ChangeSummary, BaseVersionID: onto.VersionID, EditsApplied: len(in.Edits), SecurityNotice: notice, Unchanged: onto.Unchanged})
 }
 
 // AppendOperation godoc
@@ -336,6 +414,10 @@ func (h handlers) editFailed(c *gin.Context, err error) {
 	var edit *textedit.Error
 	var replacement *textedit.ReplacementError
 	var conflict *repo.VersionConflictError
+	if refused, ok := asSecretsError(err); ok {
+		secretsDetected(c, refused)
+		return
+	}
 	switch {
 	case errors.As(err, &edit):
 		incVersion("edit_failed", actorType(c))
@@ -520,6 +602,9 @@ func (h handlers) renderPrintVersion(c *gin.Context) {
 		return
 	}
 	b, err := h.deps.repository.GetVersionHTML(c.Request.Context(), vid)
+	if err == nil {
+		b, err = h.pageOf(c.Request.Context(), docID, b)
+	}
 	if errors.Is(err, repo.ErrNotFound) {
 		notFound(c)
 		return
@@ -567,6 +652,9 @@ func (h handlers) renderVersion(c *gin.Context) {
 	if errors.Is(err, repo.ErrStale) {
 		b, _, err = h.deps.repository.GetVersionHTMLAt(c.Request.Context(), vid, repo.LiveSeq)
 	}
+	if err == nil {
+		b, err = h.pageOf(c.Request.Context(), docID, b)
+	}
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			incRender("rendered", "not_found")
@@ -597,6 +685,13 @@ func secureRenderCookie(c *gin.Context, appOrigin string) bool {
 		return true
 	}
 	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
+
+// pageOf returns the HTML page that shows source, a source of the document
+// docID.
+func (h handlers) pageOf(ctx context.Context, docID string, source []byte) ([]byte, error) {
+	d, err := h.deps.repository.GetDocument(ctx, docID)
+	return d.Format.Page(source), err
 }
 
 // versionSource returns the source of the version id at the seq of the
@@ -731,7 +826,7 @@ func (h handlers) loadVersion(c *gin.Context, role repo.Role) (repo.Version, boo
 
 // GetVersionHTML godoc
 // @Summary Get version HTML
-// @Description Gives the content of the version. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.
+// @Description Gives the source of the version, in the format of the document. For the open version that is the live document, and no read seals a version. The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with a push that was made from this HTML. With seq, gives the source at that seq. The response is 409 stale for a seq that the version can no longer give.
 // @Tags versions
 // @Security bearerAuth
 // @Security cookieAuth
@@ -762,11 +857,20 @@ func (h handlers) getVersionHTML(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
+	d, err := h.deps.repository.GetDocument(c.Request.Context(), v.DocumentID)
+	if err != nil {
+		internalErr(c, err)
+		return
+	}
+	contentType := "text/plain; charset=utf-8"
+	if d.Format == render.HTML {
+		contentType = "text/html; charset=utf-8"
+	}
 	observeHTML("version_download", len(b))
 	incVersion("html_downloaded", actorType(c))
 	c.Header("X-Slashdocs-Seq", strconv.FormatInt(seq, 10))
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Disposition", `attachment; filename="slashdocs-`+v.ID+`.html"`)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", b)
+	c.Header("Content-Disposition", `attachment; filename="slashdocs-`+v.ID+"."+d.Format.Ext()+`"`)
+	c.Data(http.StatusOK, contentType, b)
 }

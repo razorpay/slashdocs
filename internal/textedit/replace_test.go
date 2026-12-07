@@ -300,3 +300,14 @@ func TestChangeSummaryOfADeepDocumentCostsItsTextOneTime(t *testing.T) {
 		t.Fatalf("the summary allocated %d bytes for a document of %d bytes", used, len(before))
 	}
 }
+
+func TestAddedText(t *testing.T) {
+	base := []byte("<h1>Notes</h1><p>Kept text.</p><script>var x = 1</script>")
+	doc := []byte("<h1>Notes</h1><p>Kept text.</p><p>New <b>text</b> here.</p><script>var y = 2</script>")
+	if got := AddedText(base, doc); got != "New text here." {
+		t.Fatalf("AddedText = %q, want only the new block", got)
+	}
+	if got := AddedText(nil, base); got != "Notes Kept text." {
+		t.Fatalf("AddedText(nil) = %q, want all the text", got)
+	}
+}

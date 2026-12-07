@@ -48,7 +48,7 @@ WHERE id = @id;
 -- locked too, because the search text changes their search_vector. Without
 -- that lock, a delete that holds the document and waits for its version
 -- causes a deadlock. An open version gets its text when it is sealed.
-SELECT v.id, v.html_blob_key
+SELECT v.id, v.html_blob_key, d.format
 FROM versions v
 JOIN documents d ON d.current_version_id = v.id
 WHERE v.search_text IS NULL AND v.sealed_at IS NOT NULL AND v.id <> ALL(COALESCE(@skipped::text[], '{}'))
@@ -193,7 +193,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
        v.created_by_type, v.created_by_id, v.created_at,
-       d.seq AS document_seq, true::bool AS current
+       d.seq AS document_seq, true::bool AS current, d.format
 FROM documents d
 JOIN versions v ON v.id = d.current_version_id
 LEFT JOIN versions p ON p.id = v.parent_version_id
@@ -222,7 +222,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
        v.created_by_type, v.created_by_id, v.created_at,
-       d.seq AS document_seq, (d.current_version_id IS NOT DISTINCT FROM v.id)::bool AS current
+       d.seq AS document_seq, (d.current_version_id IS NOT DISTINCT FROM v.id)::bool AS current, d.format
 FROM versions v
 JOIN documents d ON d.id = v.document_id
 LEFT JOIN versions p ON p.id = v.parent_version_id

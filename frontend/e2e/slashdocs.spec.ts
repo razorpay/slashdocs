@@ -71,9 +71,9 @@ test("uploads HTML in the UI and renders it only on the render origin", async ({
   const title = uniqueName("Browser upload");
   await page.goto("/app/documents");
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Upload an HTML file" }).click();
+  await page.getByRole("menuitem", { name: "Upload a file" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Upload an HTML file" });
+  const dialog = page.getByRole("dialog", { name: "Upload a file" });
   await expect(dialog).toBeVisible();
   // The menu must be gone and the dialog must survive the window losing focus,
   // which is what opening the OS file picker does. A dialog rendered inside
@@ -82,7 +82,9 @@ test("uploads HTML in the UI and renders it only on the render origin", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Title").fill(title);
-  await expect(dialog.getByRole("button", { name: "Choose HTML file" })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Choose file", exact: true }),
+  ).toBeVisible();
   await dialog.locator('input[type="file"]').setInputFiles({
     name: "browser-upload.html",
     mimeType: "text/html",
@@ -105,6 +107,35 @@ test("uploads HTML in the UI and renders it only on the render origin", async ({
   await expect(
     renderedDocument(page).getByRole("heading", { name: title }),
   ).toBeVisible();
+});
+
+test("uploads a file with a secret only after Upload anyway", async ({
+  page,
+  slashdocs,
+}) => {
+  const title = uniqueName("Secret upload");
+  await page.goto("/app/documents");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Upload a file" }).click();
+  const dialog = page.getByRole("dialog", { name: "Upload a file" });
+  await dialog.getByLabel("Title").fill(title);
+  // Built from parts, so that this file does not look like it holds a key.
+  const key = "AKIA" + "IOSFODNN7EXAMPLE";
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: "secret.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(documentHTML(title).replace("</body>", `<p>${key}</p></body>`)),
+  });
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+
+  await expect(
+    dialog.getByText(/This file has secrets: AWS access key on line \d+/),
+  ).toBeVisible();
+  await expect(dialog.getByText(key)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Upload anyway" }).click();
+
+  await expect(page).toHaveURL(/\/app\/d\/doc_[^/?]+$/);
+  slashdocs.trackDocument(new URL(page.url()).pathname.split("/").at(-1)!);
 });
 
 test("creates a structured mention with a clean API body", async ({

@@ -15,6 +15,20 @@ import (
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
+// mcpForce keeps the secrets that the server finds in a write. The model
+// asks its user before it sets force.
+func mcpForce() mcp.ToolOption {
+	return mcp.WithBoolean("force", mcp.Description("Keep secrets, such as API keys, that the server finds in the HTML. A write with new secrets fails with secrets_detected, which names each secret by kind and line. Set force only after your user confirms that the secrets must stay."))
+}
+
+// mcpAllowSecrets adds the override to the form fields when force is set.
+func mcpAllowSecrets(request mcp.CallToolRequest, fields map[string]string) map[string]string {
+	if request.GetBool("force", false) {
+		fields[allowSecretsField] = "true"
+	}
+	return fields
+}
+
 func mcpDocumentID() mcp.ToolOption {
 	return mcp.WithString("document_id", mcp.Required(), mcp.Description("Document ID (doc_…)."))
 }
@@ -78,10 +92,12 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 	})
 
 	server.AddTool(mcp.NewTool("create_document", mutationOptions(false, false,
-		mcp.WithDescription("Create a slashdocs document from complete self-contained HTML. Returns its document and initial version IDs. The server applies its configured default sharing at create; when a default grant was applied, the result carries default_grant (grant_id, principal, role) plus a warning describing who can access the document and how to revoke the grant. With folder_id, the document is in that folder from the start, and permission_warning tells when the folder is shared."),
+		mcp.WithDescription("Create a slashdocs document from complete self-contained HTML, or from a source in another format, such as Markdown, which slashdocs shows as a styled page. Returns its document and initial version IDs. The server applies its configured default sharing at create; when a default grant was applied, the result carries default_grant (grant_id, principal, role) plus a warning describing who can access the document and how to revoke the grant. With folder_id, the document is in that folder from the start, and permission_warning tells when the folder is shared. When the document looks like a security incident, the server keeps it private and security_notice says so: tell your user."),
 		mcp.WithString("title", mcp.Required(), mcp.Description("Human-readable document title.")),
-		mcp.WithString("html", mcp.Required(), mcp.Description("Complete self-contained HTML, up to 50 MiB.")),
+		mcp.WithString("html", mcp.Required(), mcp.Description("The source of the document, up to 50 MiB: complete self-contained HTML, or a source in the format.")),
+		mcp.WithString("format", mcp.Description("The format of the source, for good: html (the default), markdown (GitHub Flavored, with math, Mermaid and alerts), mdx, text, csv, tsv, notebook (Jupyter), or a programming language such as python, which shows as highlighted code.")),
 		mcp.WithString("folder_id", mcp.Description("Optional folder ID (fld_…) for the document. Requires editor on the folder. The default is the workspace root.")),
+		mcpForce(),
 	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		title, invalid := mcpRequired(request, "title")
 		if invalid != nil {
@@ -91,7 +107,7 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 		if invalid != nil {
 			return invalid, nil
 		}
-		fields := map[string]string{"title": title, "folder_id": request.GetString("folder_id", "")}
+		fields := mcpAllowSecrets(request, map[string]string{"title": title, "folder_id": request.GetString("folder_id", ""), "format": request.GetString("format", "")})
 		response, err := api.multipartResponse(ctx, "/v1/documents", fields, html, nil, api.handlers.createDocument)
 		if err != nil || response.status != http.StatusCreated {
 			return api.result(response, err, false)
@@ -256,7 +272,7 @@ func registerMCPVersionTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	})
 
 	server.AddTool(mcp.NewTool("get_document_html", readOnlyOptions(
-		mcp.WithDescription("Fetch raw document HTML. Omit version_id to fetch the current version. A second text gives the version_id and the seq of the HTML, which update_document needs."),
+		mcp.WithDescription("Fetch the raw source of a document, in its format: HTML, or the Markdown or other source that it was created from. Omit version_id to fetch the current version. A second text gives the version_id and the seq of the HTML, which update_document needs."),
 		mcpDocumentID(), mcpVersionID(false),
 	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		doc, invalid := mcpRequired(request, "document_id")
@@ -281,12 +297,13 @@ func registerMCPVersionTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	})
 
 	server.AddTool(mcp.NewTool("update_document", mutationOptions(false, false,
-		mcp.WithDescription("Publish complete HTML as a new document version. A result with rebased set means that other people edited the document after your base, and the saved version has their edits and yours: fetch its HTML before you change the document again. A version_conflict error means that other people changed the same text, and their text stays: fetch the HTML again and make your change again. To change existing text, prefer edit_document: it sends only the changed strings."),
+		mcp.WithDescription("Publish a complete source, in the format of the document, as a new document version. A result with rebased set means that other people edited the document after your base, and the saved version has their edits and yours: fetch its HTML before you change the document again. A version_conflict error means that other people changed the same text, and their text stays: fetch the HTML again and make your change again. To change existing text, prefer edit_document: it sends only the changed strings."),
 		mcpDocumentID(),
 		mcp.WithString("base_version_id", mcp.Required(), mcp.Description("Version on which these edits are based.")),
 		mcp.WithNumber("base_seq", mcp.Required(), mcp.Description("The seq that get_document_html gave with the HTML on which these edits are based. With it, the server keeps the text that people typed after it.")),
-		mcp.WithString("html", mcp.Required(), mcp.Description("Complete replacement HTML, up to 50 MiB.")),
+		mcp.WithString("html", mcp.Required(), mcp.Description("Complete replacement source, in the format of the document, up to 50 MiB.")),
 		mcp.WithString("change_summary", mcp.Description("Short summary of the changes, one change per line.")),
+		mcpForce(),
 	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		doc, invalid := mcpRequired(request, "document_id")
 		if invalid != nil {
@@ -304,14 +321,14 @@ func registerMCPVersionTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		fields := map[string]string{"base_version_id": base, "base_seq": strconv.Itoa(seq), "change_summary": request.GetString("change_summary", "")}
+		fields := mcpAllowSecrets(request, map[string]string{"base_version_id": base, "base_seq": strconv.Itoa(seq), "change_summary": request.GetString("change_summary", "")})
 		return api.multipart(ctx, "/v1/documents/"+doc+"/versions", fields, html, mcpParams("id", doc), api.handlers.createVersion)
 	})
 }
 
 func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	server.AddTool(mcp.NewTool("edit_document", mutationOptions(false, false,
-		mcp.WithDescription(fmt.Sprintf("Change a document by exact find-and-replace on its HTML and save the result as a new version, without resending the document. Each old_string must occur exactly once in the current HTML: copy it from get_document_html and include enough surrounding text to make it unique, or set replace_all to replace every occurrence. Edits apply in order, each to the result of the one before. If any edit does not match, nothing is saved and the error names that edit. Up to %d edits per call. Everything outside the replaced strings stays byte-for-byte the same, so comments elsewhere stay anchored.", textedit.MaxEdits)),
+		mcp.WithDescription(fmt.Sprintf("Change a document by exact find-and-replace on its source (HTML, or Markdown or another format) and save the result as a new version, without resending the document. Each old_string must occur exactly once in the current source: copy it from get_document_html and include enough surrounding text to make it unique, or set replace_all to replace every occurrence. Edits apply in order, each to the result of the one before. If any edit does not match, nothing is saved and the error names that edit. Up to %d edits per call. Everything outside the replaced strings stays byte-for-byte the same, so comments elsewhere stay anchored.", textedit.MaxEdits)),
 		mcpDocumentID(),
 		mcp.WithArray("edits", mcp.Required(), mcp.Description("Replacements to make, in order."), mcp.Items(map[string]any{
 			"type": "object",
@@ -324,6 +341,7 @@ func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 			"additionalProperties": false,
 		})),
 		mcp.WithString("change_summary", mcp.Description("Short summary of the changes, one change per line. Defaults to one line per edit.")),
+		mcpForce(),
 	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		doc, invalid := mcpRequired(request, "document_id")
 		if invalid != nil {
@@ -333,7 +351,7 @@ func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if invalid != nil {
 			return invalid, nil
 		}
-		payload := map[string]any{"edits": edits}
+		payload := map[string]any{"edits": edits, allowSecretsField: request.GetBool("force", false)}
 		if summary := request.GetString("change_summary", ""); summary != "" {
 			payload["change_summary"] = summary
 		}

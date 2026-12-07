@@ -114,6 +114,18 @@ func TestLocalDocumentsCLI(t *testing.T) {
 	if _, err := Execute([]string{"--server", info.URL, "docs", "grants", "list", "x.html"}); err == nil || !strings.Contains(err.Error(), "does not support") {
 		t.Errorf("grants list error = %v, want the unsupported message", err)
 	}
+	// Stdin has no name: its format gives the file its extension.
+	stdin, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.WriteString("# From stdin\n")
+	_ = w.Close()
+	t.Cleanup(func(old *os.File) func() { return func() { os.Stdin = old } }(os.Stdin))
+	os.Stdin = stdin
+	if out := sd("docs", "create", "-", "--format", "markdown"); !exists("stdin.md") {
+		t.Fatalf("create from stdin = %q, want stdin.md", out)
+	}
 }
 
 func TestLocalDocumentErrors(t *testing.T) {

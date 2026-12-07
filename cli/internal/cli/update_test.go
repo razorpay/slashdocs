@@ -24,6 +24,7 @@ type releaseServer struct {
 	version, signVersion string
 	key                  ed25519.PrivateKey
 	downloads            int
+	trustedKeys          string
 }
 
 func (rs *releaseServer) start(t *testing.T, binary []byte) *httptest.Server {
@@ -35,6 +36,7 @@ func (rs *releaseServer) start(t *testing.T, binary []byte) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/version.json":
+			rs.trustedKeys = r.Header.Get("X-Slashdocs-Signing-Keys")
 			_ = json.NewEncoder(w).Encode(serverVersion{Version: rs.version, Assets: []serverAsset{asset}})
 		case "/cli":
 			rs.downloads++
@@ -73,14 +75,45 @@ func runUpdate(t *testing.T, srv *httptest.Server, force bool) (bool, error) {
 
 func TestUpdateCLIInstallsSignedNewerRelease(t *testing.T) {
 	key, exe := setupUpdate(t, "v1.0.0")
-	srv := (&releaseServer{version: "v1.1.0", signVersion: "v1.1.0", key: key}).start(t, []byte("new binary"))
+	rs := &releaseServer{version: "v1.1.0", signVersion: "v1.1.0", key: key}
 
-	changed, err := runUpdate(t, srv, false)
+	changed, err := runUpdate(t, rs.start(t, []byte("new binary")), false)
 	if err != nil || !changed {
 		t.Fatalf("updateCLI = (%v, %v), want (true, nil)", changed, err)
 	}
 	if got := string(readTestFile(t, exe)); got != "new binary" {
 		t.Fatalf("executable = %q, want the new binary", got)
+	}
+	if rs.trustedKeys != SigningPublicKey {
+		t.Fatalf("CLI sent trusted keys %q, want %q", rs.trustedKeys, SigningPublicKey)
+	}
+}
+
+// A CLI that trusts the current key and the next key installs a release that
+// either key signs, so the releases can change to the next key without a
+// reinstall.
+func TestUpdateCLITrustsEachKeyInTheList(t *testing.T) {
+	nextPub, nextKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, signer := range map[string]func(current ed25519.PrivateKey) ed25519.PrivateKey{
+		"current key": func(current ed25519.PrivateKey) ed25519.PrivateKey { return current },
+		"next key":    func(ed25519.PrivateKey) ed25519.PrivateKey { return nextKey },
+	} {
+		t.Run(name, func(t *testing.T) {
+			current, exe := setupUpdate(t, "v1.0.0")
+			SigningPublicKey += "," + base64.StdEncoding.EncodeToString(nextPub)
+			srv := (&releaseServer{version: "v1.1.0", signVersion: "v1.1.0", key: signer(current)}).start(t, []byte("new binary"))
+
+			changed, err := runUpdate(t, srv, false)
+			if err != nil || !changed {
+				t.Fatalf("updateCLI = (%v, %v), want (true, nil)", changed, err)
+			}
+			if got := string(readTestFile(t, exe)); got != "new binary" {
+				t.Fatalf("executable = %q, want the new binary", got)
+			}
+		})
 	}
 }
 
@@ -113,17 +146,25 @@ func TestUpdateCLIRefusesUntrustedBinaries(t *testing.T) {
 	}
 }
 
-func TestUpdateCLIWithoutSigningPublicKeyInstallsNothing(t *testing.T) {
-	key, exe := setupUpdate(t, "v1.0.0")
-	SigningPublicKey = ""
-	rs := &releaseServer{version: "v1.1.0", signVersion: "v1.1.0", key: key}
+func TestUpdateCLIWithoutValidSigningPublicKeyInstallsNothing(t *testing.T) {
+	for name, keys := range map[string]func(valid string) string{
+		"no key":          func(string) string { return "" },
+		"an invalid key":  func(valid string) string { return valid + ",not-a-key" },
+		"only separators": func(string) string { return "," },
+	} {
+		t.Run(name, func(t *testing.T) {
+			key, exe := setupUpdate(t, "v1.0.0")
+			SigningPublicKey = keys(SigningPublicKey)
+			rs := &releaseServer{version: "v1.1.0", signVersion: "v1.1.0", key: key}
 
-	changed, err := runUpdate(t, rs.start(t, []byte("new binary")), false)
-	if !errors.Is(err, errNoSigningPublicKey) || changed || rs.downloads != 0 {
-		t.Fatalf("updateCLI = (%v, %v) with %d downloads, want errNoSigningPublicKey and no download", changed, err, rs.downloads)
-	}
-	if got := string(readTestFile(t, exe)); got != "old binary" {
-		t.Fatalf("executable = %q, want the old binary", got)
+			changed, err := runUpdate(t, rs.start(t, []byte("new binary")), false)
+			if !errors.Is(err, errNoSigningPublicKey) || changed || rs.downloads != 0 {
+				t.Fatalf("updateCLI = (%v, %v) with %d downloads, want errNoSigningPublicKey and no download", changed, err, rs.downloads)
+			}
+			if got := string(readTestFile(t, exe)); got != "old binary" {
+				t.Fatalf("executable = %q, want the old binary", got)
+			}
+		})
 	}
 }
 

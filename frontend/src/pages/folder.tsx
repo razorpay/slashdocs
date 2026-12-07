@@ -167,7 +167,7 @@ function FolderView({ id }: { id: string }) {
   const f = folder.data!;
   const items = contents.data?.items || [];
   const readme = items.find(
-    (entry) => entry.type === "document" && entry.document?.title === "README.html",
+    (entry) => entry.type === "document" && README.test(entry.document?.title ?? ""),
   )?.document;
   const visibleItems = readme
     ? items.filter((entry) => entry.document?.id !== readme.id)
@@ -439,6 +439,9 @@ function FolderAccessDenied() {
   );
 }
 
+// A folder shows the document of this title above its contents.
+const README = /^README\.(html|md)$/;
+
 function FolderReadme({
   document,
 }: {
@@ -460,7 +463,7 @@ function FolderReadme({
     <section className="mt-8 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-3">
         <div>
-          <div className="text-sm font-semibold">README.html</div>
+          <div className="text-sm font-semibold">{document.title}</div>
           <div className="text-xs text-[var(--color-fg-muted)]">Folder overview</div>
         </div>
         <Button asChild variant="outline" size="sm">
@@ -469,7 +472,7 @@ function FolderReadme({
       </div>
       {token.error || bridge.failed ? (
         <LoadError
-          title="Could not render README.html"
+          title={`Could not render ${document.title}`}
           error={token.error}
           query={token.error ? token : bridge.retry}
         />
@@ -484,7 +487,7 @@ function FolderReadme({
         />
       ) : (
         <div className="p-6 text-sm text-[var(--color-fg-muted)]">
-          Preparing README.html…
+          Preparing {document.title}…
         </div>
       )}
     </section>

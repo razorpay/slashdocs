@@ -13,11 +13,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { HtmlFileInput } from "@/components/ui/upload";
+import { DocumentFileInput } from "@/components/ui/upload";
 import { DraftNotice } from "@/components/draft-notice";
 import { Notice, NoticeAction } from "@/components/ui/notice";
 import { api, APIError, type Version } from "@/api";
 import { useEditDraft } from "@/lib/edit-drafts";
+import { secretsFound } from "@/lib/secrets";
 import type { ShowSaved } from "./use-show-saved";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -27,7 +28,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export function UploadVersionMenuItem({ onSelect }: { onSelect: () => void }) {
   return (
     <DropdownItem onSelect={onSelect}>
-      <Upload className="h-4 w-4" /> Replace with an HTML file
+      <Upload className="h-4 w-4" /> Replace with a file
     </DropdownItem>
   );
 }
@@ -60,7 +61,7 @@ export function UploadVersionSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Replace with an HTML file</SheetTitle>
+          <SheetTitle>Replace with a file</SheetTitle>
         </SheetHeader>
         <SheetBody>
           <UploadVersionForm {...form} onClose={() => onOpenChange(false)} />
@@ -95,21 +96,34 @@ function UploadVersionForm({
   // The upload was refused, because the document changed after its base.
   // latest is the newest state that the refusal names.
   const [refused, setRefused] = useState<{ latest?: Base }>();
+  // The server found secrets that the file adds, and the person can upload
+  // anyway.
+  const [secrets, setSecrets] = useState<{ found: string; on: Base }>();
   const m = useMutation({
     mutationFn: (sent: {
       base: Base;
       summary: string;
       file: File;
+      allowSecrets: boolean;
       show?: (uploaded: Version) => void;
-    }) => api.createVersion(docId, sent.base, sent.summary, sent.file),
-    onMutate: () => setRefused(undefined),
+    }) =>
+      api.createVersion(docId, sent.base, sent.summary, sent.file, sent.allowSecrets),
+    onMutate: () => {
+      setRefused(undefined);
+      setSecrets(undefined);
+    },
     onSuccess: (uploaded, sent) => {
       summary.sent(sent.summary);
       // A file that is the document as it is makes no version.
       if (uploaded.unchanged)
         return void toast.info("The file is the same as the document.");
       sent.show?.(uploaded);
-      toast.success("Uploaded. The previous content is in the history.");
+      if (uploaded.security_notice)
+        toast.warning(uploaded.security_notice.message, {
+          duration: Infinity,
+          closeButton: true,
+        });
+      else toast.success("Uploaded. The previous content is in the history.");
       q.invalidateQueries({ queryKey: queryKeys.versions(docId) });
       q.invalidateQueries({ queryKey: queryKeys.document(docId) });
       q.invalidateQueries({ queryKey: queryKeys.comments(docId) });
@@ -118,7 +132,9 @@ function UploadVersionForm({
     // The server refuses an upload that changes text that people changed
     // after its base, and names the current state. It also refuses a base
     // that it no longer has, and names no state.
-    onError: (e) => {
+    onError: (e, sent) => {
+      const found = secretsFound(e);
+      if (found) return void setSecrets({ found, on: sent.base });
       const refused =
         e instanceof APIError && (e.code === "version_conflict" || e.code === "stale");
       if (!refused) return void toast.error(errorMessage(e, "Upload failed"));
@@ -129,10 +145,10 @@ function UploadVersionForm({
       setRefused({ latest: version ? { version, seq } : undefined });
     },
   });
-  const upload = (on: Base) => {
+  const upload = (on: Base, allowSecrets = false) => {
     if (file && !m.isPending)
       m.mutate(
-        { base: on, summary: summary.value, file, show: showSaved?.() },
+        { base: on, summary: summary.value, file, allowSecrets, show: showSaved?.() },
         { onSuccess: onClose },
       );
   };
@@ -154,7 +170,20 @@ function UploadVersionForm({
         draft={summary}
         cameBack="Your summary from earlier came back. Choose the file again."
       />
-      <HtmlFileInput file={file} onFile={setFile} />
+      <DocumentFileInput
+        file={file}
+        onFile={(next) => {
+          setFile(next);
+          setSecrets(undefined);
+        }}
+      />
+      {secrets ? (
+        <Notice say={secrets.found}>
+          <NoticeAction onClick={() => upload(secrets.on, true)}>
+            Upload anyway
+          </NoticeAction>
+        </Notice>
+      ) : null}
       {refused ? (
         <Notice say="This document changed after you opened this form.">
           <NoticeAction onClick={() => upload(refused.latest ?? live)}>

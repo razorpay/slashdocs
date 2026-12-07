@@ -108,6 +108,12 @@ definitions:
         type: boolean
       current_version_id:
         type: string
+      format:
+        description: |-
+          Format is the language of the source of the document. Lists do not
+          set it.
+        example: markdown
+        type: string
       id:
         type: string
       labels:
@@ -646,6 +652,8 @@ definitions:
         type: string
       permission_warning:
         $ref: '#/definitions/server.permissionWarning'
+      security_notice:
+        $ref: '#/definitions/server.securityNotice'
     type: object
   server.createGrantResponse:
     properties:
@@ -695,6 +703,12 @@ definitions:
           so the new version also holds the changes of other writers, and is
           not the uploaded file.
         type: boolean
+      security_notice:
+        allOf:
+        - $ref: '#/definitions/server.securityNotice'
+        description: |-
+          SecurityNotice is set when the version looks like a security
+          incident. Access does not change.
       seq:
         description: Seq is the seq of the new version.
         type: integer
@@ -760,6 +774,11 @@ definitions:
     type: object
   server.editDocumentRequest:
     properties:
+      allow_secrets:
+        description: |-
+          AllowSecrets keeps the secrets that the edits add, such as API keys.
+          Without it, edits that add secrets get 422 secrets_detected.
+        type: boolean
       change_summary:
         type: string
       edits:
@@ -780,6 +799,12 @@ definitions:
         type: string
       number:
         type: integer
+      security_notice:
+        allOf:
+        - $ref: '#/definitions/server.securityNotice'
+        description: |-
+          SecurityNotice is set when the new text looks like a security
+          incident. Access does not change.
       sha256:
         type: string
       unchanged:
@@ -1107,6 +1132,13 @@ definitions:
     properties:
       change_summary:
         type: string
+    type: object
+  server.securityNotice:
+    properties:
+      message:
+        type: string
+      private:
+        type: boolean
     type: object
   server.serviceAccountKey:
     properties:
@@ -1439,17 +1471,26 @@ paths:
     post:
       consumes:
       - multipart/form-data
+      description: When the document looks like a security incident, the server does
+        not apply the default sharing, and security_notice says so.
       parameters:
       - description: Document title
         in: formData
         name: title
         required: true
         type: string
-      - description: Single-file HTML
+      - description: 'The source of the document: single-file HTML, or a file in another
+          format'
         in: formData
         name: file
         required: true
         type: file
+      - description: 'The format of the source, for good: html, markdown, mdx, text,
+          csv, tsv, notebook, or a programming language such as go. The default is
+          the format of the file name, and html for a name of no known format.'
+        in: formData
+        name: format
+        type: string
       - description: The folder for the document. The caller needs editor on it. The
           default is the root.
         in: formData
@@ -1460,6 +1501,11 @@ paths:
         in: formData
         name: default_permission
         type: string
+      - description: Keep the secrets that the server finds in the file, such as API
+          keys. Without it, a file with secrets gets 422 secrets_detected.
+        in: formData
+        name: allow_secrets
+        type: boolean
       produces:
       - application/json
       responses:
@@ -1467,6 +1513,10 @@ paths:
           description: Created
           schema:
             $ref: '#/definitions/server.createDocumentResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
       security:
       - bearerAuth: []
       - cookieAuth: []
@@ -2481,6 +2531,12 @@ paths:
         name: file
         required: true
         type: file
+      - description: Keep the secrets that the file adds, such as API keys. Without
+          it, a file that adds secrets gets 422 secrets_detected. Secrets that the
+          base version has do not count.
+        in: formData
+        name: allow_secrets
+        type: boolean
       responses:
         "200":
           description: OK
@@ -2540,11 +2596,11 @@ paths:
       - versions
   /v1/documents/{id}/versions/{version_id}/html:
     get:
-      description: 'Gives the content of the version. For the open version that is
-        the live document, and no read seals a version. The header X-Slashdocs-Seq
-        has the seq of the HTML: send it as base_seq with a push that was made from
-        this HTML. With seq, gives the source at that seq. The response is 409 stale
-        for a seq that the version can no longer give.'
+      description: 'Gives the source of the version, in the format of the document.
+        For the open version that is the live document, and no read seals a version.
+        The header X-Slashdocs-Seq has the seq of the HTML: send it as base_seq with
+        a push that was made from this HTML. With seq, gives the source at that seq.
+        The response is 409 stale for a seq that the version can no longer give.'
       parameters:
       - description: Document ID
         in: path

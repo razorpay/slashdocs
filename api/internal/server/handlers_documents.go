@@ -14,6 +14,8 @@ import (
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/blob"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
+	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
 // createDocumentResponse is the payload of POST /v1/documents.
@@ -23,6 +25,7 @@ type createDocumentResponse struct {
 	FolderID          string             `json:"folder_id,omitempty"`
 	PermissionWarning *permissionWarning `json:"permission_warning,omitempty"`
 	DefaultGrant      *defaultGrant      `json:"default_grant,omitempty"`
+	SecurityNotice    *securityNotice    `json:"security_notice,omitempty"`
 }
 
 // defaultGrant reports the server-applied default "anyone" grant so clients
@@ -45,10 +48,14 @@ type defaultGrantPrincipal struct {
 // @Accept multipart/form-data
 // @Produce json
 // @Param title formData string true "Document title"
-// @Param file formData file true "Single-file HTML"
+// @Param file formData file true "The source of the document: single-file HTML, or a file in another format"
+// @Param format formData string false "The format of the source, for good: html, markdown, mdx, text, csv, tsv, notebook, or a programming language such as go. The default is the format of the file name, and html for a name of no known format."
 // @Param folder_id formData string false "The folder for the document. The caller needs editor on it. The default is the root."
 // @Param default_permission formData string false "Default sharing applied at create: viewer, commenter, editor or private. Overrides the server-wide default."
+// @Param allow_secrets formData bool false "Keep the secrets that the server finds in the file, such as API keys. Without it, a file with secrets gets 422 secrets_detected."
+// @Description When the document looks like a security incident, the server does not apply the default sharing, and security_notice says so.
 // @Success 201 {object} createDocumentResponse
+// @Failure 422 {object} errorEnvelope
 // @Router /v1/documents [post]
 func (h handlers) createDocument(c *gin.Context) {
 	p := current(c)
@@ -63,6 +70,16 @@ func (h handlers) createDocument(c *gin.Context) {
 	}
 	if !utf8.Valid(html) {
 		badRequest(c, errHTMLNotUTF8)
+		return
+	}
+	format, ok := uploadFormat(c)
+	if !ok {
+		badRequest(c, "format must be html, markdown, mdx, text, csv, tsv, notebook, or a programming language")
+		return
+	}
+	allowSecrets := c.PostForm(allowSecretsField) == "true"
+	if refused, ok := asSecretsError(checkSecrets(allowSecrets, nil, html)); ok {
+		secretsDetected(c, refused)
 		return
 	}
 	title := c.PostForm("title")
@@ -86,36 +103,59 @@ func (h handlers) createDocument(c *gin.Context) {
 	if folderID != "" && !h.needFolderRole(c, folderID, repo.RoleEditor) {
 		return
 	}
+	// A document that looks like a security incident gets no default
+	// sharing. This is the only time that the check changes access.
+	verdict := h.checkSafety(c, func() string { return textedit.AddedText(nil, html) })
+	if refused, ok := asSecretsError(verdict.refuseSecrets(allowSecrets)); ok {
+		h.logSafety(c, verdict, "", "")
+		secretsDetected(c, refused)
+		return
+	}
+	if verdict.isIncident() {
+		permission = repo.RoleNone
+	}
 	observeHTML("document_create", len(html))
-	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, html)
+	d, _, err := h.deps.repository.CreateDocument(c.Request.Context(), *p, title, folderID, format, html)
 	if err != nil {
 		createDocumentErr(c, err)
 		return
 	}
+	h.logSafety(c, verdict, d.ID, d.CurrentVersionID)
 	incDocument("created", actorType(c))
 	incVersion("created_initial", actorType(c))
-	var granted *defaultGrant
-	if permission != repo.RoleNone {
-		g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", d.ID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *p)
-		if err != nil {
-			// Rare storage fault. The document already exists at this point;
-			// erroring beats returning a document that is silently less shared
-			// than the effective default promised. Name the orphan so an
-			// operator can find it and a retrying client's duplicate is
-			// explainable.
-			internalErr(c, fmt.Errorf("default grant for created document %s: %w", d.ID, err))
-			return
-		}
-		incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
-		granted = &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}
+	granted, ok := h.createDefaultGrant(c, d.ID, permission)
+	if !ok {
+		return
 	}
+	warning := h.folderDocumentWarning(c, folderID, d.Owner)
 	c.JSON(http.StatusCreated, createDocumentResponse{
 		ID:                d.ID,
 		CurrentVersionID:  d.CurrentVersionID,
 		FolderID:          folderID,
-		PermissionWarning: h.folderDocumentWarning(c, folderID, d.Owner),
+		PermissionWarning: warning,
 		DefaultGrant:      granted,
+		SecurityNotice:    createNotice(verdict, warning != nil),
 	})
+}
+
+// createDefaultGrant gives anyone permission on the new document. It returns
+// nil when permission is RoleNone, and false after it answered an error.
+func (h handlers) createDefaultGrant(c *gin.Context, docID string, permission repo.Role) (*defaultGrant, bool) {
+	if permission == repo.RoleNone {
+		return nil, true
+	}
+	g, err := h.deps.repository.CreateGrant(c.Request.Context(), "document", docID, auth.Principal{Type: auth.PrincipalAnyone}, permission, *current(c))
+	if err != nil {
+		// Rare storage fault. The document already exists at this point;
+		// erroring beats returning a document that is silently less shared
+		// than the effective default promised. Name the orphan so an
+		// operator can find it and a retrying client's duplicate is
+		// explainable.
+		internalErr(c, fmt.Errorf("default grant for created document %s: %w", docID, err))
+		return nil, false
+	}
+	incGrant("created", string(g.Role), string(g.Principal.Type), actorType(c))
+	return &defaultGrant{GrantID: g.ID, Principal: defaultGrantPrincipal{Type: auth.PrincipalAnyone}, Role: g.Role}, true
 }
 
 func createDocumentErr(c *gin.Context, err error) {
@@ -354,4 +394,18 @@ func (h handlers) deleteDocument(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// uploadFormat returns the format of the source of an upload: the format
+// field, or else the format of the name of the file.
+func uploadFormat(c *gin.Context) (render.Format, bool) {
+	if name := c.PostForm("format"); name != "" {
+		return render.ParseFormat(name)
+	}
+	file, err := c.FormFile("file")
+	if err != nil {
+		return render.HTML, true
+	}
+	format, _ := render.FormatOfFile(file.Filename)
+	return format, true
 }

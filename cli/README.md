@@ -41,7 +41,7 @@ slashdocs docs list 'incident author:alice@example.com labels:api,review in:"Pro
 slashdocs docs list 'author:/@example\.com$/ labels:/^api-/'
 slashdocs docs labels set doc_123 api review-ready
 slashdocs docs labels list doc_123
-slashdocs docs pull doc_123 --out report.html
+slashdocs docs pull doc_123 --out report.html   # notes.md for a Markdown document
 slashdocs docs comments list doc_123 --json > review.json
 # edit report.html
 slashdocs docs push doc_123 report.html --summary "Address review comments"
@@ -144,7 +144,7 @@ The command installs the `slashdocs` skill into `~/.agents/skills/slashdocs/SKIL
 
 ## Updates
 
-The CLI updates itself from the server it uses. It installs only a newer release that the slashdocs signing private key signs, so a server cannot make the CLI run code that the maintainers did not release. Builds get the matching public key at build time. See [docs/releasing.md](../docs/releasing.md#cli-signing-keys).
+The CLI updates itself from the server it uses. It installs only a newer release that a slashdocs signing private key signs, so a server cannot make the CLI run code that the maintainers did not release. Builds get the trusted public keys at build time. See [docs/releasing.md](../docs/releasing.md#cli-signing-keys).
 
 ## Output
 
