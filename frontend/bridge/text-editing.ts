@@ -515,9 +515,8 @@ export function startTextEditing(
     const target = elementOf(event.target as Node);
     if (!target || !body.contains(target) || target.closest("input,textarea,select"))
       return;
+    if (!editing) return;
     const command = event.metaKey || event.ctrlKey;
-    // Undo and Redo also work in Comment mode, on the reader's own edits.
-    if (!editing && !(command && HISTORY.test(shortcut(event) ?? ""))) return;
     // Tab does not move the focus out of the document, where the next keys
     // go nowhere. In a table, it moves the caret from cell to cell.
     if (event.key === "Tab" && !command) {

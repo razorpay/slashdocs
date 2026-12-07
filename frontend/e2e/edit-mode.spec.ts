@@ -202,7 +202,7 @@ test("Done right after the last key saves the edit before Comment mode", async (
   expect(await latestSource(page, document.id)).toContain("The notes say why. Now.");
 });
 
-test("Undo and Redo work in Comment mode too, from the bar and from the document", async ({
+test("Undo does nothing to the text in Comment mode, from the bar or from the document", async ({
   page,
   slashdocs,
 }) => {
@@ -215,18 +215,16 @@ test("Undo and Redo work in Comment mode too, from the bar and from the document
   await page.keyboard.type(" Now.");
   await done(page).click();
   await commentingText(page);
+  await expect.poll(() => latestSource(page, document.id)).toContain("why. Now.");
 
   // The focus is on the bar after Done.
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(tail).toHaveText("The notes say why.");
-  await expect.poll(() => latestSource(page, document.id)).not.toContain("why. Now.");
-  await commentingText(page);
-
   // And in the document, with no caret in it.
   await renderedDocument(page).locator("h1").click();
-  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.press("ControlOrMeta+z");
+
   await expect(tail).toHaveText("The notes say why. Now.");
-  await expect.poll(() => latestSource(page, document.id)).toContain("why. Now.");
+  expect(await latestSource(page, document.id)).toContain("why. Now.");
   await commentingText(page);
 });
 

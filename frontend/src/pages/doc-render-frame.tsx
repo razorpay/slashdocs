@@ -392,10 +392,11 @@ export function RenderFrame({
     postToFrame({ type: "slashdocs:show-changes" });
   }, [ready, postToFrame, ref]);
 
-  // Undo and Redo of the reader's edits work in both modes, also with the
-  // focus on the bar, as on Done after Edit mode. A field keeps its own.
+  // Undo and Redo of the reader's edits work in Edit mode, also with the
+  // focus on the bar. The frame also runs the scripts of the document, so
+  // the page takes no text from it outside Edit mode. A field keeps its own.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !editing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       const undo = key === "z" && !event.shiftKey;
@@ -407,7 +408,7 @@ export function RenderFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ready, postToFrame]);
+  }, [ready, editing, postToFrame]);
 
   // Vim scrolling works whether focus is inside the rendered document or on
   // the surrounding viewer chrome. The bridge handles the actual scroll so
