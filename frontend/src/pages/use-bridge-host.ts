@@ -153,7 +153,12 @@ export function useBridgeHost(
       if (data?.type === "slashdocs:github-request") {
         void answerGitHub(docId, data, reply);
       }
-      if (data?.type === "slashdocs:github-connect") {
+      // The document asks, but only a click or key of the reader leaves the
+      // page: the browser's activation, not the frame's word, says so.
+      if (
+        data?.type === "slashdocs:github-connect" &&
+        navigator.userActivation?.isActive
+      ) {
         window.location.assign(
           api.githubConnectURL(
             window.location.pathname + window.location.search + window.location.hash,
