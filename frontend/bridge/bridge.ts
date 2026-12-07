@@ -1454,6 +1454,55 @@ type Theme = "dark" | "light";
   let watched: string | null = null;
   let watchFrame = 0;
   let watchedRect = "";
+  // A click that the bridge makes itself, to open the region of a thread, is
+  // not the reader's click into the document: the app keeps the thread open.
+  let revealingRegion = false;
+
+  // revealHiddenMarks opens the region that hides the text of a thread, so
+  // that the thread has a box to open beside. A document may keep its text
+  // in a closed <details>, or in a tab that is not the one on screen: the
+  // mark is there, but it has no box, and a thread with no box never opens.
+  // An ancestor <details> opens, and a panel that is a tabpanel takes its
+  // tab, as a reader would. Text hidden some other way stays as it is: the
+  // app then opens the thread with no anchor.
+  function revealHiddenMarks(id: string): void {
+    const d = doc();
+    if (!d) return;
+    const cid = CSS.escape(id);
+    const mark = d.querySelector(
+      `mark.slashdocs-mark[data-cid="${cid}"],.slashdocs-svg-mark-rect[data-cid="${cid}"]`,
+    );
+    if (!mark) return;
+    const shows = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    };
+    if (shows(mark)) return;
+    let panel: Element | null = null;
+    for (let el = mark.parentElement; el && el !== d.body; el = el.parentElement) {
+      if (el.tagName === "DETAILS") (el as HTMLDetailsElement).open = true;
+      else if (!panel && el.getAttribute("role") === "tabpanel") panel = el;
+    }
+    if (shows(mark)) {
+      reveal(mark);
+      return;
+    }
+    // A panel that shows while its tab says otherwise is hidden inside, not
+    // by the tab: its tab would change nothing.
+    if (!panel || shows(panel)) return;
+    const controls = panel.id
+      ? d.querySelector(`[role="tab"][aria-controls="${CSS.escape(panel.id)}"]`)
+      : null;
+    const named = panel.getAttribute("aria-labelledby");
+    const tab = controls ?? (named ? d.getElementById(named) : null);
+    revealingRegion = true;
+    try {
+      (tab as HTMLElement | null)?.click();
+    } finally {
+      revealingRegion = false;
+    }
+    if (shows(mark)) reveal(mark);
+  }
 
   // watchAnchor reports where a thread's pin or highlight is, each frame
   // that it moves, so the app keeps its popover beside it. A rect of null
@@ -1462,7 +1511,10 @@ type Theme = "dark" | "light";
     watched = id;
     watchedRect = "";
     cancelAnimationFrame(watchFrame);
-    if (id) watchFrame = requestAnimationFrame(postWatched);
+    if (id) {
+      revealHiddenMarks(id);
+      watchFrame = requestAnimationFrame(postWatched);
+    }
   }
 
   function postWatched(): void {
@@ -2723,7 +2775,10 @@ type Theme = "dark" | "light";
     d.addEventListener("click", handleLinkClick);
     d.addEventListener(
       "click",
-      () => parent.postMessage({ type: "slashdocs:document-click" }, targetOrigin()),
+      () => {
+        if (revealingRegion) return;
+        parent.postMessage({ type: "slashdocs:document-click" }, targetOrigin());
+      },
       true,
     );
     d.defaultView?.addEventListener("resize", scheduleCommentPositions);
