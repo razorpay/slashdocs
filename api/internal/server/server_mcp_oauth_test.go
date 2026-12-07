@@ -268,7 +268,7 @@ func TestMCPAuthorizeRequiresBrowserSessionAndExplicitConsent(t *testing.T) {
 
 	consent := do(t, e.h, http.MethodGet, path, "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
 	assertStatus(t, consent, http.StatusOK)
-	for _, want := range []string{"Connect Review agent?", "Access goes to <strong>client.example</strong>", "The client name is self-reported and is not verified.", fixtureUser.Name, `name="decision" value="deny"`, `name="decision" value="approve"`} {
+	for _, want := range []string{"Connect Review agent?", "Access goes to <strong>client.example</strong>", "Connect only if you started this connection and you know this address.", "The client name is self-reported and is not verified.", fixtureUser.Name, `name="decision" value="deny"`, `name="decision" value="approve"`} {
 		if !strings.Contains(consent.Body.String(), want) {
 			t.Errorf("consent page missing %q: %s", want, consent.Body.String())
 		}
