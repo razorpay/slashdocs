@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -294,7 +293,7 @@ func (h handlers) validWebOAuthStateBinding(c *gin.Context, st auth.LoginState, 
 	if st.Mode != authModeWeb || !st.WebBindingRequired {
 		return true
 	}
-	cookie, err := c.Request.Cookie(webOAuthStateCookieName(state, secureCookiesForOrigin(h.deps.appOrigin)))
+	cookie, err := c.Request.Cookie(webOAuthStateCookieName(state, auth.SecureOrigin(h.deps.appOrigin)))
 	h.setWebOAuthStateCookie(c, state, -1)
 	if err != nil {
 		return false
@@ -341,7 +340,7 @@ func webOAuthStateCookieName(state string, secure bool) string {
 }
 
 func (h handlers) setWebOAuthStateCookie(c *gin.Context, state string, lifetime time.Duration) {
-	secure := secureCookiesForOrigin(h.deps.appOrigin)
+	secure := auth.SecureOrigin(h.deps.appOrigin)
 	maxAge := int(lifetime / time.Second)
 	expires := time.Now().Add(lifetime)
 	value := ""
@@ -362,13 +361,6 @@ func (h handlers) setWebOAuthStateCookie(c *gin.Context, state string, lifetime 
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-// secureCookiesForOrigin derives cookie policy from the validated public app
-// origin. Plain HTTP remains supported for local development only.
-func secureCookiesForOrigin(origin string) bool {
-	u, err := url.Parse(origin)
-	return err == nil && u.Host != "" && strings.EqualFold(u.Scheme, "https")
 }
 
 // CLIExchange godoc
@@ -472,16 +464,29 @@ func (h handlers) setSessionCookie(c *gin.Context, p auth.Principal) {
 
 // writeSessionCookie sets the session cookie. A negative maxAge deletes it.
 func (h handlers) writeSessionCookie(c *gin.Context, value string, maxAge int) {
+	secure := auth.SecureOrigin(h.deps.appOrigin)
+	expires := time.Now().Add(time.Duration(maxAge) * time.Second)
+	if maxAge < 0 {
+		expires = time.Unix(1, 0)
+	}
 	//nolint:gosec // G124: Secure is deliberately false only for configured local HTTP development origins.
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     sessionCookieName,
+	cookie := &http.Cookie{
+		Name:     auth.SessionCookieName(secure),
 		Value:    value,
 		MaxAge:   maxAge,
+		Expires:  expires,
 		Path:     "/",
-		Secure:   secureCookiesForOrigin(h.deps.appOrigin),
+		Secure:   secure,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+	http.SetCookie(c.Writer, cookie)
+	if secure {
+		// Delete the session cookie without the __Host- prefix. Earlier
+		// releases set it, and it no longer signs anyone in.
+		cookie.Name, cookie.Value, cookie.MaxAge, cookie.Expires = auth.SessionCookieName(false), "", -1, time.Unix(1, 0)
+		http.SetCookie(c.Writer, cookie)
+	}
 }
 
 // Discovery godoc

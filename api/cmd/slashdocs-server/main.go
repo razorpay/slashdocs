@@ -43,7 +43,8 @@ const (
 // @BasePath /
 // @securityDefinitions.apikey cookieAuth
 // @in cookie
-// @name slashdocs_session
+// @name __Host-slashdocs_session
+// @description The browser session. A local plain-HTTP setup names it slashdocs_session.
 // @securityDefinitions.apikey bearerAuth
 // @in header
 // @name Authorization
@@ -336,7 +337,7 @@ func newApplicationServer(ctx context.Context, store *pgrepo.Store, blobs blob.S
 		server.WithNotificationSenders(senders),
 		server.WithRepository(store),
 		server.WithDocumentKVEvents(kvEvents),
-		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: origins.sessionSecret}),
+		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: origins.sessionSecret, SecureCookies: auth.SecureOrigin(origins.appOrigin)}),
 		server.WithStateStore(auth.NewPostgresStateStore(store.Pool())),
 		server.WithReadinessCheck("postgres", store.Ping),
 	}

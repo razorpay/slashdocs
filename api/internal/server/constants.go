@@ -4,7 +4,6 @@ import "time"
 
 // Cookie / session
 const (
-	sessionCookieName = "slashdocs_session"
 	sessionTTLSeconds = int(30 * 24 * time.Hour / time.Second) // 30 days
 )
 

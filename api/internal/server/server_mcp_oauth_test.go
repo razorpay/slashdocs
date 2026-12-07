@@ -62,12 +62,12 @@ func newMCPOAuthTestEnvConfig(t *testing.T, mutate func(*server.Config)) *mcpOAu
 	}
 	h := server.New(cfg,
 		server.WithRepository(store),
-		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: oauthTestSigningMaterial}),
+		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: oauthTestSigningMaterial, SecureCookies: true}),
 		server.WithStateStore(stateStore),
 	).Handler()
 	session := (auth.SessionCodec{Secret: []byte(oauthTestSigningMaterial)}).Sign(fixtureUser.ID)
 	//nolint:gosec // G124: this test-only cookie is injected directly into httptest requests; no network transport is used.
-	cookie := (&http.Cookie{Name: "slashdocs_session", Value: session}).String()
+	cookie := (&http.Cookie{Name: auth.SessionCookieName(true), Value: session}).String()
 	return &mcpOAuthTestEnv{
 		h:          h,
 		store:      store,
