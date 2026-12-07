@@ -3160,7 +3160,8 @@ securityDefinitions:
     name: Authorization
     type: apiKey
   cookieAuth:
+    description: The browser session. A local plain-HTTP setup names it slashdocs_session.
     in: cookie
-    name: slashdocs_session
+    name: __Host-slashdocs_session
     type: apiKey
 swagger: "2.0"
