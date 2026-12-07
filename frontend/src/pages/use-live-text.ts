@@ -884,13 +884,12 @@ export function useLiveText(options: {
   // the change. The change goes out after the burst that it is in. A frame
   // whose regions cannot write what it shows loads again first. The frame
   // also runs the scripts of the document, so a change counts only in Edit
-  // mode, or after the reader typed in it.
+  // mode. What the reader typed there still goes out after they leave it.
   const changed = useCallback(
     (edits?: TextEditResult) => {
       const s = load.current;
-      if (gone(s)) return;
-      if (opts.current.editing) s.typed ||= !!edits?.edits;
-      else if (!s.typed) return;
+      if (gone(s) || !opts.current.editing) return;
+      s.typed ||= !!edits?.edits;
       if (edits) s.draft = edits;
       if (s.kept) keep(s);
       if (s.seq === undefined) return;

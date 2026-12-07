@@ -1215,6 +1215,25 @@ describe("a frame that loads itself again", () => {
     );
   });
 
+  it("takes no change from the frame after the editor leaves Edit mode", async () => {
+    const send = vi.spyOn(api, "sendOps").mockResolvedValue(sent(2));
+    const { result, frame, rerender } = setup();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    frame.regions = [second("Try it now.")];
+    frame.edits = 1;
+    act(() => result.current.changed({ ...frame }));
+    rerender({ editing: false });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    send.mockClear();
+
+    frame.regions = [second("Try it later.")];
+    frame.edits = 2;
+    act(() => result.current.changed({ ...frame }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("sends the last draft of an editor, with no answer of the frame", async () => {
     const send = vi.spyOn(api, "sendOps").mockResolvedValue(sent(2));
     const { result, take } = setup();
