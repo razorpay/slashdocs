@@ -198,10 +198,10 @@ export function useLiveText(options: {
     s.kept = false;
   }, []);
   // Whether the frame can hold text of the reader: they are in Edit mode,
-  // or they typed in this load of the frame. What a frame shows while
-  // changes wait behind the banner is never an edit.
+  // or they typed in Edit mode in this load of the frame. What a frame
+  // shows while changes wait behind the banner is never an edit.
   const writes = useCallback(
-    (s: Load) => !s.text?.held && (opts.current.editing || !!s.draft?.edits),
+    (s: Load) => !s.text?.held && (opts.current.editing || s.typed),
     [],
   );
   // keep makes storage follow what the server may not hold of a load, so
@@ -882,11 +882,14 @@ export function useLiveText(options: {
 
   // The reader changed the text of the frame, which tells its edits with
   // the change. The change goes out after the burst that it is in. A frame
-  // whose regions cannot write what it shows loads again first.
+  // whose regions cannot write what it shows loads again first. The frame
+  // also runs the scripts of the document, so a change counts only in Edit
+  // mode. What the reader typed there still goes out after they leave it.
   const changed = useCallback(
     (edits?: TextEditResult) => {
       const s = load.current;
-      if (gone(s)) return;
+      if (gone(s) || !opts.current.editing) return;
+      s.typed ||= !!edits?.edits;
       if (edits) s.draft = edits;
       if (s.kept) keep(s);
       if (s.seq === undefined) return;

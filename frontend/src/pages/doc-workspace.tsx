@@ -495,7 +495,7 @@ export function DocWorkspace({
     ],
   );
   // ? shows every shortcut, as in GitHub and Gmail, and E starts Edit mode.
-  // The bridge forwards them from the document.
+  // The bridge forwards ? from the document, but not E (see FORWARDED_KEYS).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "?" && !isChordBlocked(event.target)) setShortcutsOpen(true);
