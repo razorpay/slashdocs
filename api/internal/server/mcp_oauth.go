@@ -170,7 +170,7 @@ func (h handlers) mcpRegisterClient(c *gin.Context) {
 		oauthError(c, http.StatusBadRequest, "invalid_client_metadata", "invalid client registration")
 		return
 	}
-	if message := validateMCPClientRegistration(in); message != "" {
+	if message := h.validateMCPClientRegistration(in); message != "" {
 		oauthError(c, http.StatusBadRequest, "invalid_client_metadata", message)
 		return
 	}
@@ -202,7 +202,7 @@ func (h handlers) mcpRegisterClient(c *gin.Context) {
 	})
 }
 
-func validateMCPClientRegistration(in mcpClientRegistrationRequest) string {
+func (h handlers) validateMCPClientRegistration(in mcpClientRegistrationRequest) string {
 	if len(strings.TrimSpace(in.ClientName)) > maxMCPClientNameBytes {
 		return "client_name must not exceed 128 bytes"
 	}
@@ -215,6 +215,9 @@ func validateMCPClientRegistration(in mcpClientRegistrationRequest) string {
 		}
 		if !validMCPRedirectURI(raw) {
 			return "redirect_uris must use HTTPS, loopback HTTP, or a private-use app scheme, without fragments or credentials"
+		}
+		if h.deps.isOwnOrigin(raw) {
+			return "redirect_uris must not point at this slashdocs server"
 		}
 	}
 	if in.TokenEndpointAuthMethod != "" && in.TokenEndpointAuthMethod != "none" {
@@ -285,6 +288,13 @@ func isLoopbackIPHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isOwnOrigin reports whether a redirect URI lands on this server's app or
+// render origin. No MCP client lives there, and the render origin serves
+// uploaded HTML, so a document there could read the authorization code.
+func (d dependencies) isOwnOrigin(redirectURI string) bool {
+	return sameHTTPOrigin(redirectURI, d.appOrigin) || sameHTTPOrigin(redirectURI, d.renderOrigin)
+}
+
 func validMCPRedirectURI(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() || u.User != nil || u.Fragment != "" || u.Opaque != "" {
@@ -333,7 +343,7 @@ func (h handlers) parseMCPClient(clientID string) (mcpOAuthClient, bool) {
 		return mcpOAuthClient{}, false
 	}
 	var client mcpOAuthClient
-	if json.Unmarshal(b, &client) != nil || validateMCPClientRegistration(mcpClientRegistrationRequest{RedirectURIs: client.RedirectURIs}) != "" {
+	if json.Unmarshal(b, &client) != nil || h.validateMCPClientRegistration(mcpClientRegistrationRequest{RedirectURIs: client.RedirectURIs}) != "" {
 		return mcpOAuthClient{}, false
 	}
 	return client, true
@@ -361,7 +371,9 @@ func (h handlers) validateMCPAuthorizeRequest(in mcpAuthorizeRequest) (mcpOAuthC
 	if !ok {
 		return mcpOAuthClient{}, "unknown or expired client_id"
 	}
-	if !redirectURIMatchesRegistration(client.RedirectURIs, in.RedirectURI) {
+	// The loopback port exemption can reach a loopback server origin that the
+	// registration did not name, so check the requested URI as well.
+	if !redirectURIMatchesRegistration(client.RedirectURIs, in.RedirectURI) || h.deps.isOwnOrigin(in.RedirectURI) {
 		return mcpOAuthClient{}, "redirect_uri is not registered for this client"
 	}
 	if in.ResponseType != "code" {

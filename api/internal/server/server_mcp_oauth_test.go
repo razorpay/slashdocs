@@ -383,6 +383,45 @@ func TestMCPOAuthFlowAcceptsDifferentLoopbackPortThanRegistered(t *testing.T) {
 	}
 }
 
+// A redirect URI on this server's own app or render origin is refused at
+// registration, whatever its case or default port. The render origin serves
+// uploaded HTML, and no MCP client lives on the app origin.
+func TestMCPDynamicClientRegistrationRejectsOwnOrigins(t *testing.T) {
+	e := newMCPOAuthTestEnvConfig(t, func(cfg *server.Config) { cfg.RenderOrigin = "https://render.example" })
+
+	for _, redirectURI := range []string{
+		"https://render.example/v/doc/callback",
+		"https://RENDER.example/callback",
+		"https://render.example:443/callback",
+		"https://render.example./callback",
+		"https://app.example/callback",
+		"https://APP.example:443/callback",
+	} {
+		t.Run("rejects "+redirectURI, func(t *testing.T) {
+			assertOAuthError(t, registerMCPClient(t, e, "Own origin", []string{mcpTestRedirectURI, redirectURI}), http.StatusBadRequest, "invalid_client_metadata")
+		})
+	}
+	for _, redirectURI := range []string{
+		"https://docs.render.example/callback",
+		"https://render.example:8443/callback",
+		"https://app.example.client.example/callback",
+	} {
+		t.Run("allows "+redirectURI, func(t *testing.T) {
+			assertStatus(t, registerMCPClient(t, e, "Other origin", []string{redirectURI}), http.StatusCreated)
+		})
+	}
+}
+
+// The loopback port exemption must not reach a loopback render origin that the
+// registration did not name.
+func TestMCPAuthorizeRejectsLoopbackRenderOrigin(t *testing.T) {
+	e := newMCPOAuthTestEnvConfig(t, func(cfg *server.Config) { cfg.RenderOrigin = "http://127.0.0.1:8080" })
+	clientID := registeredMCPClientID(t, e, "native", []string{"http://127.0.0.1:3210/callback"})
+	values := mcpAuthorizeValues(e, clientID, "http://127.0.0.1:8080/callback", mcpTestVerifier, "s")
+	rr := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
 // A non-loopback redirect must still match the registration exactly; the
 // loopback port exemption must not leak into https callbacks.
 func TestMCPAuthorizeRejectsHTTPSRedirectPortMismatch(t *testing.T) {
