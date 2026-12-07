@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "@/api";
 import { useBridgeHost } from "./use-bridge-host";
 
 const ORIGIN = "https://render.example";
@@ -17,6 +18,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -127,4 +130,17 @@ it("does not take a late ready of the old document after the address changes", (
     href: `${ORIGIN}/v/doc_a/ver_b?slashdocs_theme=light`,
   });
   expect(result.current.ready).toBe(true);
+});
+
+it("goes to GitHub connect only while the reader's click or key is active", () => {
+  const connect = vi.spyOn(api, "githubConnectURL").mockReturnValue("#github");
+  const { send } = setup();
+
+  vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+  send({ type: "slashdocs:github-connect" });
+  expect(connect).not.toHaveBeenCalled();
+
+  vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+  send({ type: "slashdocs:github-connect" });
+  expect(connect).toHaveBeenCalledOnce();
 });
