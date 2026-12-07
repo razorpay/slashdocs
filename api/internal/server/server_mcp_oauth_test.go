@@ -161,6 +161,8 @@ func TestMCPDynamicClientRegistrationValidatesRedirectURIs(t *testing.T) {
 		{"opaque private scheme", []string{"cursor:opaque-form"}},
 		{"private scheme with fragment", []string{"cursor://client/callback#fragment"}},
 		{"non-loopback IP", []string{"http://192.0.2.1/callback"}},
+		{"host without an ASCII form", []string{"https://a\u200db.example/callback"}},
+		{"host that browsers read as an IP", []string{"https://127.1/callback"}},
 		{"overlong URI", []string{paddedMCPRedirectURI(mcpTestMaxRedirectURIBytes + 1)}},
 		{"too many", []string{
 			"https://client.example/0", "https://client.example/1", "https://client.example/2",
@@ -311,6 +313,20 @@ func TestMCPAuthorizeRequiresBrowserSessionAndExplicitConsent(t *testing.T) {
 	}
 }
 
+// A look-alike Unicode host must show on the consent page as the ASCII
+// (punycode) domain that the browser sends the code to.
+func TestMCPConsentShowsLookAlikeHostInASCII(t *testing.T) {
+	e := newMCPOAuthTestEnv(t)
+	redirectURI := "https://аpple.com/callback"
+	clientID := registeredMCPClientID(t, e, "Apple", []string{redirectURI})
+	values := mcpAuthorizeValues(e, clientID, redirectURI, mcpTestVerifier, "look-alike")
+	consent := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
+	assertStatus(t, consent, http.StatusOK)
+	if !strings.Contains(consent.Body.String(), "Access goes to <strong>xn--pple-43d.com</strong>") {
+		t.Fatalf("consent did not show the look-alike host in ASCII: %s", consent.Body.String())
+	}
+}
+
 // Native clients such as Cursor register private-use scheme callbacks
 // (RFC 8252 §7.1); the whole flow must work end to end for them.
 func TestMCPOAuthFlowCompletesWithPrivateUseSchemeRedirect(t *testing.T) {
@@ -321,7 +337,7 @@ func TestMCPOAuthFlowCompletesWithPrivateUseSchemeRedirect(t *testing.T) {
 	values := mcpAuthorizeValues(e, clientID, redirectURI, mcpTestVerifier, "cursor-state")
 	consent := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
 	assertStatus(t, consent, http.StatusOK)
-	if !strings.Contains(consent.Body.String(), "Access goes to <strong>cursor://anysphere.cursor-retrieval</strong>") {
+	if !strings.Contains(consent.Body.String(), "Access goes to <strong>cursor://</strong>") {
 		t.Fatal("consent did not show the private-use redirect target")
 	}
 

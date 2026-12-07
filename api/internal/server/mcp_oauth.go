@@ -292,7 +292,9 @@ func validMCPRedirectURI(raw string) bool {
 	}
 	switch scheme := strings.ToLower(u.Scheme); scheme {
 	case "https":
-		return u.Host != ""
+		// The consent page names this origin in ASCII, so it must have one.
+		_, ok := canonicalHTTPOrigin(raw)
+		return ok
 	case "http":
 		// Loopback only (RFC 8252 §7.3): native apps listening on localhost.
 		host := u.Hostname()
@@ -389,18 +391,17 @@ func validPKCEChallenge(challenge string) bool {
 	return true
 }
 
+// mcpRedirectTarget names the receiver of the authorization code as the
+// browser or OS resolves it. A web redirect shows its ASCII (punycode) origin,
+// so a look-alike Unicode host such as аpple.com cannot pass for apple.com.
+// An app redirect shows its scheme only, because the OS routes it by scheme
+// and the rest of the URI is client-chosen text.
 func mcpRedirectTarget(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
+	if origin, ok := canonicalHTTPOrigin(raw); ok {
+		return strings.TrimPrefix(origin, "https://")
 	}
-	if u.Scheme == "https" {
-		return u.Host
-	}
-	if u.Host != "" {
-		return u.Scheme + "://" + u.Host
-	}
-	return raw
+	scheme, _, _ := strings.Cut(raw, ":")
+	return strings.ToLower(scheme) + "://"
 }
 
 var mcpConsentTemplate = template.Must(template.New("mcp-consent").Parse(`<!doctype html>
