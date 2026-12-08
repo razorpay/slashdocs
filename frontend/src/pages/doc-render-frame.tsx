@@ -133,27 +133,30 @@ export function RenderFrame({
   // of the document does not load it again: the frame follows the document
   // in place. Each load asks for a new token, because a token renders one
   // seq, and so does each frame: a frame that mounts again, as full screen
-  // does, loads again. A token is never asked for again by itself, because
-  // its URL would load the frame under the text of the reader. The frame on
-  // screen stays until the token of the next load of the same document
-  // comes.
+  // does, loads again. A token is asked for again only when the frame did
+  // not open: after Retry, or when the frame loaded with a token that
+  // expired (see useBridgeHost). Else its URL would load the frame under the
+  // text of the reader. The frame on screen stays until the token of the
+  // next load of the same document comes. Each load has its own URL, because
+  // the same URL does not load the frame again: frameLoad and renewals only
+  // go up.
   const showing = live ? "live" : version;
   const [frame] = useState(randomId);
+  const renewals = useRef(0);
   const token = useQuery({
     queryKey: queryKeys.render(docId, showing, frameLoad, frame),
     queryFn: async () => {
       const { url, seq } = await api.renderToken(docId, version);
-      return { url: reloadURL(url, frameLoad), seq, version };
+      return { url: reloadURL(url, frameLoad + renewals.current), seq, version };
     },
     staleTime: Infinity,
     enabled: !!version,
     placeholderData: keepPreviousData,
   });
   const loaded = { version: "", ...token.data };
-  // The scroll and the selection of the frame at its last report, which a
-  // load of the frame for a new token or for the text keeps: the reader
-  // stays where they are in the document, and their caret stays at its
-  // characters.
+  // The scroll and the selection of the frame at its last report. A load of
+  // the frame keeps the scroll: the reader stays where they are in the
+  // document. A load for the text also keeps the caret at its characters.
   const frameTop = useRef(0);
   const restoreTop = useRef<number | undefined>(undefined);
   const frameCaret = useRef<Caret | null>(null);
@@ -171,7 +174,10 @@ export function RenderFrame({
   } = useBridgeHost(docId, token.data?.url, {
     signIn,
     refresh: token.refetch,
-    onRenew: () => (restoreTop.current = frameTop.current),
+    onRenew: () => {
+      renewals.current++;
+      restoreTop.current = frameTop.current;
+    },
   });
   // The bar says that the reader can edit only once the frame shows the text.
   // A frame that loads again what it shows, as after a patch that failed,
