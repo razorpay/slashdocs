@@ -21,6 +21,11 @@ import { errorMessage } from "@/lib/errors";
 // message, as an error page of the render URL does, or a frame that does not
 // load at all, failed: the consumer shows the error in its place, and Retry
 // gets a fresh token with refresh, then loads the frame again.
+//
+// A browser can also load the frame again by itself, as after it stopped the
+// frame of a hidden tab, and the token in its URL lives only minutes. The
+// render URL of an expired token asks for a new one: the hook calls onRenew,
+// then gets a fresh token with refresh, and the reader sees no error.
 // loads tells if a frame at `href` shows the render URL `url`: the path
 // names the document and its version. A bridge that sends no address counts.
 function loads(href: unknown, url?: string) {
@@ -36,7 +41,11 @@ function loads(href: unknown, url?: string) {
 export function useBridgeHost(
   docId: string,
   renderURL: string | undefined,
-  { signIn, refresh }: { signIn?: () => void; refresh: () => Promise<unknown> },
+  {
+    signIn,
+    refresh,
+    onRenew,
+  }: { signIn?: () => void; refresh: () => Promise<unknown>; onRenew?: () => void },
 ) {
   const ref = useRef<HTMLIFrameElement>(null);
   // The frame is ready only for the URL it loaded. A new URL is not ready
@@ -58,6 +67,16 @@ export function useBridgeHost(
   const kvRevision = useRef(0);
   const signInRef = useRef(signIn);
   signInRef.current = signIn;
+  // A URL that does not open with a fresh token either shows its error: the
+  // frame gets a new URL at most once in RENEW_GAP.
+  const renewedAt = useRef(-Infinity);
+  const renew = useRef(() => {});
+  renew.current = () => {
+    if (Date.now() - renewedAt.current < RENEW_GAP) return;
+    renewedAt.current = Date.now();
+    onRenew?.();
+    void refresh().catch(() => undefined);
+  };
 
   const [loadedURL, setLoadedURL] = useState<string>();
   const [failedURL, setFailedURL] = useState<string>();
@@ -147,6 +166,7 @@ export function useBridgeHost(
         setReadyURL(renderURLRef.current);
         reply(themeMessageRef.current);
       }
+      if (data?.type === "slashdocs:render-expired") renew.current();
       if (data?.type === "slashdocs:kv-request") {
         void answerKV(docId, data, reply, kvRevision, signInRef.current);
       }
@@ -187,6 +207,7 @@ export function useBridgeHost(
 // frame's own load event. A slow document may take long to load.
 const READY_AFTER_LOAD = 3_000;
 const LOAD_TIMEOUT = 30_000;
+const RENEW_GAP = 60_000;
 
 type Reply = (message: unknown) => void;
 
