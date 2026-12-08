@@ -97,6 +97,23 @@ it("takes the title of the file that is picked, not of a file picked before it",
   expect(create.mock.calls[0][0]).toBe("Plan B");
 });
 
+it("uploads into the folder of the dialog", async () => {
+  const user = userEvent.setup();
+  const create = vi
+    .spyOn(api, "createDocument")
+    .mockResolvedValue({ id: "doc_1" } as Awaited<
+      ReturnType<typeof api.createDocument>
+    >);
+  renderDialog((open, setOpen) => (
+    <UploadBackupDialog open={open} onOpenChange={setOpen} folderId="fld_1" />
+  ));
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await pick(user, html("a.html", "Plan A"));
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][3]).toBe("fld_1");
+});
+
 it("keeps a typed upload title through a close, and asks for the file again", async () => {
   const user = userEvent.setup();
   renderDialog((open, setOpen) => (
