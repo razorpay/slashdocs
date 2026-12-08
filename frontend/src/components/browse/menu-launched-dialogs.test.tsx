@@ -119,7 +119,9 @@ describe("dialogs launched from a dropdown menu", () => {
     );
     await user.click(upload);
 
-    await waitFor(() => expect(create).toHaveBeenCalledWith("hi", HTML, false));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith("hi", HTML, false, undefined),
+    );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

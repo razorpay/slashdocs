@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { RazorSenseBackdrop } from "@/components/razorsense-backdrop";
 import { publicURL } from "@/lib/config";
+import { useSignInFromOtherTab } from "@/lib/auth-state";
 import { useMe } from "@/lib/hooks";
 import { queryKeys } from "@/lib/queryKeys";
 import { useTitle } from "@/lib/use-title";
@@ -18,6 +19,7 @@ export function LoginPage() {
   const asked = params.get("next");
   const next = asked && /^\/(?![/\\])/.test(asked) ? asked : "/app/documents";
   const me = useMe();
+  useSignInFromOtherTab();
   const config = useQuery({
     queryKey: queryKeys.config(),
     queryFn: () => api.getConfig(),
