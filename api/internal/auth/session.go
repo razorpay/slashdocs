@@ -5,11 +5,33 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 )
 
 const audSession = "session"
+
+// SessionTTL is how long a sign-in lasts.
+const SessionTTL = 30 * 24 * time.Hour
+
+// SessionCookieName names the browser session cookie. Over HTTPS it has the
+// __Host- prefix: browsers then accept it only when it is Secure, host-only,
+// and Path=/, so a sibling subdomain can neither set nor shadow it. Plain
+// HTTP is for local development only and keeps the bare name.
+func SessionCookieName(secure bool) string {
+	if secure {
+		return "__Host-slashdocs_session"
+	}
+	return "slashdocs_session"
+}
+
+// SecureOrigin reports whether the public app origin uses HTTPS, and thus
+// whether its cookies are Secure.
+func SecureOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Scheme, "https")
+}
 
 type SessionCodec struct{ Secret []byte }
 
@@ -20,7 +42,7 @@ type signedPayload struct {
 }
 
 func (s SessionCodec) Sign(userID string) string {
-	return s.SignForAudience(userID, audSession, 30*24*time.Hour)
+	return s.SignForAudience(userID, audSession, SessionTTL)
 }
 
 func (s SessionCodec) SignForAudience(userID, audience string, ttl time.Duration) string {

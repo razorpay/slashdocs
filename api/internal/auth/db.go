@@ -19,6 +19,8 @@ type DBAuthenticator struct {
 		UserResolver
 	}
 	SessionSecret string
+	// SecureCookies selects the session cookie name: see SessionCookieName.
+	SecureCookies bool
 }
 
 func (a DBAuthenticator) Authenticate(r *http.Request) (*Principal, error) {
@@ -36,7 +38,7 @@ func (a DBAuthenticator) Authenticate(r *http.Request) (*Principal, error) {
 		return &p, nil
 	}
 	if a.SessionSecret != "" {
-		if ck, err := r.Cookie("slashdocs_session"); err == nil {
+		if ck, err := r.Cookie(SessionCookieName(a.SecureCookies)); err == nil {
 			uid, ok := (SessionCodec{Secret: []byte(a.SessionSecret)}).VerifySession(ck.Value)
 			if ok {
 				p, err := a.Resolver.ResolveUser(r.Context(), uid)

@@ -78,7 +78,7 @@ func TestDBAuthenticatorPropagatesResolverFailures(t *testing.T) {
 
 	req = httptest.NewRequest("GET", "/", nil)
 	req.AddCookie(&http.Cookie{
-		Name:     "slashdocs_session",
+		Name:     auth.SessionCookieName(false),
 		Value:    (auth.SessionCodec{Secret: []byte("s")}).Sign("usr_1"),
 		Secure:   true,
 		HttpOnly: true,
@@ -110,7 +110,7 @@ func TestDBAuthenticatorSignedSession(t *testing.T) {
 	a := auth.DBAuthenticator{Resolver: resolver{p: auth.Principal{Type: auth.PrincipalUser, ID: "usr_1"}}, SessionSecret: secret}
 	req := httptest.NewRequest("GET", "/", nil)
 	req.AddCookie(&http.Cookie{
-		Name:     "slashdocs_session",
+		Name:     auth.SessionCookieName(false),
 		Value:    cookie,
 		Secure:   true,
 		HttpOnly: true,
@@ -122,5 +122,35 @@ func TestDBAuthenticatorSignedSession(t *testing.T) {
 	}
 	if p.ID != "usr_1" {
 		t.Fatalf("principal=%+v", p)
+	}
+}
+
+// Over HTTPS only the __Host- cookie signs a person in. A sibling subdomain
+// can set a cookie with the bare name, a wider Domain, and a longer Path, and
+// the browser then sends that cookie first.
+func TestDBAuthenticatorSecureSessionIgnoresBareCookie(t *testing.T) {
+	codec := auth.SessionCodec{Secret: []byte("s")}
+	a := auth.DBAuthenticator{Resolver: resolver{p: auth.Principal{Type: auth.PrincipalUser, ID: "usr_victim"}}, SessionSecret: "s", SecureCookies: true}
+	shadow := "slashdocs_session=" + codec.Sign("usr_attacker")
+
+	req := httptest.NewRequest("GET", "/v1/me", nil)
+	req.Header.Set("Cookie", shadow+"; __Host-slashdocs_session="+codec.Sign("usr_victim"))
+	if p, err := a.Authenticate(req); err != nil || p.ID != "usr_victim" {
+		t.Fatalf("principal = %+v, err = %v, want usr_victim", p, err)
+	}
+
+	req = httptest.NewRequest("GET", "/v1/me", nil)
+	req.Header.Set("Cookie", shadow)
+	if _, err := a.Authenticate(req); !errors.Is(err, auth.ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized for a bare session cookie", err)
+	}
+}
+
+func TestSessionCookieName(t *testing.T) {
+	if got := auth.SessionCookieName(true); got != "__Host-slashdocs_session" {
+		t.Fatalf("secure name = %q", got)
+	}
+	if got := auth.SessionCookieName(false); got != "slashdocs_session" {
+		t.Fatalf("plain name = %q", got)
 	}
 }

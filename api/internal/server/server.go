@@ -615,7 +615,7 @@ func allowCookieUnsafeRequest(c *gin.Context, appOrigin string) bool {
 	if auth.BearerFromHeader(c.GetHeader("Authorization")) != "" {
 		return true
 	}
-	if _, err := c.Request.Cookie(sessionCookieName); err != nil {
+	if _, err := c.Request.Cookie(auth.SessionCookieName(auth.SecureOrigin(appOrigin))); err != nil {
 		return true
 	}
 	if appOrigin == "" {

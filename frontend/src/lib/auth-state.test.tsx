@@ -3,8 +3,10 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { api } from "@/api";
-import { useAccountSync, useSignOut } from "./auth-state";
+import { api, APIError } from "@/api";
+import { useAccountSync, useSignInFromOtherTab, useSignOut } from "./auth-state";
+import { useMe } from "./hooks";
+import { queryKeys } from "./queryKeys";
 import { readFieldDraft, saveFieldDraft } from "./field-drafts";
 import { clearOneTimeKeys, keepOneTimeKey, useOneTimeKeys } from "./one-time-keys";
 import { readTextDrafts, writeTextDraft } from "./text-drafts";
@@ -17,29 +19,40 @@ afterEach(() => {
   clearOneTimeKeys();
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-function renderTab() {
-  vi.spyOn(api, "me").mockResolvedValue({
-    principal: { type: "user", id: "admin" },
-  } as Awaited<ReturnType<typeof api.me>>);
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={new QueryClient()}>
+const signedIn = { principal: { type: "user", id: "admin" } } as Awaited<
+  ReturnType<typeof api.me>
+>;
+
+const wrapperOf =
+  (qc = new QueryClient()) =>
+  ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/app/settings/bots"]}>{children}</MemoryRouter>
     </QueryClientProvider>
   );
+const wrapper = wrapperOf();
+
+function renderTab() {
+  vi.spyOn(api, "me").mockResolvedValue(signedIn);
   return renderHook(
     () => {
       useAccountSync();
+      const { pathname, search } = useLocation();
       return {
         keys: useOneTimeKeys(),
-        path: useLocation().pathname,
+        path: pathname + search,
         signOut: useSignOut(),
       };
     },
     { wrapper },
   );
 }
+
+// The sign-in page that returns the reader to the page of renderTab.
+const signInHere = "/login?next=%2Fapp%2Fsettings%2Fbots";
 
 // Text that did not save.
 const draft = { version: "ver_1", copy: "Words" };
@@ -73,17 +86,64 @@ it.each([
 
   otherTab.postMessage(account);
   await waitFor(() => expect(result.current.keys).toEqual([]));
-  expect(result.current.path).toBe("/");
+  expect(result.current.path).toBe(signInHere);
   expect(readFieldDraft("bot-name")).toBeUndefined();
 });
 
-it("tells the other tabs of a sign-out", async () => {
+it("tells the other tabs of a sign-out, and goes to the start", async () => {
   vi.spyOn(api, "logout").mockResolvedValue(undefined as never);
   const heard = vi.fn();
   otherTab.addEventListener("message", ({ data }) => heard(data));
   const { result } = renderTab();
   await act(() => result.current.signOut.mutateAsync());
   await waitFor(() => expect(heard).toHaveBeenCalledWith(null));
+  expect(result.current.path).toBe("/");
+});
+
+it("signs in a tab at sign-in when another tab signs in", async () => {
+  const unauth = new APIError(401, "unauthorized", "Sign in");
+  vi.spyOn(api, "me").mockRejectedValueOnce(unauth).mockResolvedValue(signedIn);
+  const { result } = renderHook(
+    () => {
+      useSignInFromOtherTab();
+      return useMe();
+    },
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current.unauth).toBe(true));
+
+  otherTab.postMessage(null);
+  otherTab.postMessage("admin");
+  await waitFor(() => expect(result.current.data).toEqual(signedIn));
+  expect(api.me).toHaveBeenCalledTimes(2);
+});
+
+// A tab at sign-in whose session of admin ended: the cache still holds admin.
+function renderEndedTab() {
+  const reload = vi.fn();
+  vi.stubGlobal("location", { ...window.location, reload });
+  const qc = new QueryClient();
+  qc.setQueryData(queryKeys.me(), signedIn);
+  renderHook(() => useSignInFromOtherTab(), { wrapper: wrapperOf(qc) });
+  saveFieldDraft("bot-name", "admin words");
+  return { qc, reload };
+}
+
+it("keeps the cache and the drafts when the same account signs in in another tab", async () => {
+  const { qc, reload } = renderEndedTab();
+  otherTab.postMessage("admin");
+  await waitFor(() =>
+    expect(qc.getQueryState(queryKeys.me())?.isInvalidated).toBe(true),
+  );
+  expect(reload).not.toHaveBeenCalled();
+  expect(readFieldDraft("bot-name")?.body).toBe("admin words");
+});
+
+it("forgets the drafts and the cache when another account signs in in another tab", async () => {
+  const { reload } = renderEndedTab();
+  otherTab.postMessage("reviewer");
+  await waitFor(() => expect(reload).toHaveBeenCalled());
+  expect(readFieldDraft("bot-name")).toBeUndefined();
 });
 
 // Text that did not save, of this account and of the account before.
@@ -104,7 +164,7 @@ it("keeps the text that did not save when another tab tells of a sign-out, for t
   keepDrafts();
 
   otherTab.postMessage(null);
-  await waitFor(() => expect(result.current.path).toBe("/"));
+  await waitFor(() => expect(result.current.path).toBe(signInHere));
   expect(readTextDrafts("admin", "doc_1")).toHaveProperty("load_1");
 });
 

@@ -88,10 +88,16 @@ func oidcWebSignIn(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	})
 }
 
+// sessionUserID returns the user that the callback signed in, and makes sure
+// that the session cookie meets the __Host- rules: Secure, host-only, and
+// Path=/.
 func sessionUserID(t *testing.T, rr *httptest.ResponseRecorder) string {
 	t.Helper()
 	for _, cookie := range rr.Result().Cookies() {
-		if cookie.Name == "slashdocs_session" {
+		if cookie.Name == "__Host-slashdocs_session" {
+			if !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/" || cookie.Domain != "" || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge <= 0 || cookie.Expires.Before(time.Now()) {
+				t.Fatalf("session cookie has unsafe attributes: %#v", cookie)
+			}
 			id, _ := (auth.SessionCodec{Secret: []byte(oauthTestSigningMaterial)}).VerifySession(cookie.Value)
 			return id
 		}

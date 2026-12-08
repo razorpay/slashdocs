@@ -1141,7 +1141,8 @@ type Theme = "dark" | "light";
   }
 
   // Report a short passage in the middle of the viewport, so other viewers
-  // can follow this reader. Debounced: one scroll fires many events.
+  // can follow this reader, and the scroll, which a load of the frame for a
+  // new token keeps. Debounced: one scroll fires many events.
   const VIEWPORT_QUOTE_LENGTH = 64;
   let viewportTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleViewport(): void {
@@ -1154,7 +1155,11 @@ type Theme = "dark" | "light";
     const view = d?.defaultView;
     if (!d?.body || !view) return;
     parent.postMessage(
-      { type: "slashdocs:viewport", anchor: viewportAnchor(d, view) },
+      {
+        type: "slashdocs:viewport",
+        anchor: viewportAnchor(d, view),
+        top: Math.round(view.scrollY),
+      },
       targetOrigin(),
     );
   }
@@ -2664,15 +2669,14 @@ type Theme = "dark" | "light";
     };
     // C comments on the selected text, as in Figma, and with nothing
     // selected it places a comment pin. In Edit mode it goes back to Comment
-    // mode, with a comment on the selected text, and E, which the app takes,
-    // starts Edit mode. They run after the document's own handlers, on its
-    // window, so a document that takes them keeps them.
+    // mode, with a comment on the selected text. It runs after the
+    // document's own handlers, on its window, so a document that takes it
+    // keeps it.
     const onModeKey = (ev: KeyboardEvent) => {
-      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.key !== "c") return;
       if (ev.defaultPrevented || isEditableTarget(d, ev.target)) return;
-      if (ev.key === (textEditing ? "c" : "e"))
-        parent.postMessage({ type: "slashdocs:keydown", key: ev.key }, targetOrigin());
-      if (ev.key !== "c") return;
+      if (textEditing)
+        parent.postMessage({ type: "slashdocs:keydown", key: "c" }, targetOrigin());
       ev.preventDefault();
       const range = selectedRange(d.getSelection());
       if (range) commitSelection(range);
