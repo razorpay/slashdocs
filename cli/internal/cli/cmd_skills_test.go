@@ -29,3 +29,12 @@ func TestSkillsUpdateInstallsEmbeddedSkill(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillsUpdateFailsWhenOutputCannotBeWritten(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	if err := Run(failingWriter{}, []string{"skills", "update"}); err == nil {
+		t.Fatal("err nil, want the write error")
+	}
+}
