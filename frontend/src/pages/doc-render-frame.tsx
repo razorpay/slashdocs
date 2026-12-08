@@ -150,6 +150,14 @@ export function RenderFrame({
     placeholderData: keepPreviousData,
   });
   const loaded = { version: "", ...token.data };
+  // The scroll and the selection of the frame at its last report, which a
+  // load of the frame for a new token or for the text keeps: the reader
+  // stays where they are in the document, and their caret stays at its
+  // characters.
+  const frameTop = useRef(0);
+  const restoreTop = useRef<number | undefined>(undefined);
+  const frameCaret = useRef<Caret | null>(null);
+  const restoreCaret = useRef<Caret | null>(null);
   const {
     ref,
     frameSrc,
@@ -160,7 +168,11 @@ export function RenderFrame({
     retry,
     postToFrame,
     deliverKV,
-  } = useBridgeHost(docId, token.data?.url, { signIn, refresh: token.refetch });
+  } = useBridgeHost(docId, token.data?.url, {
+    signIn,
+    refresh: token.refetch,
+    onRenew: () => (restoreTop.current = frameTop.current),
+  });
   // The bar says that the reader can edit only once the frame shows the text.
   // A frame that loads again what it shows, as after a patch that failed,
   // keeps the bar as it was, unless that load fails.
@@ -317,13 +329,6 @@ export function RenderFrame({
       ask({ type: "slashdocs:probe", html, locator, strings }, 10_000),
     [ask],
   );
-  // The scroll and the selection of the frame at its last report, which a
-  // load that the hook asks for keeps: the reader stays where they are in
-  // the document, and their caret stays at its characters.
-  const frameTop = useRef(0);
-  const restoreTop = useRef<number | undefined>(undefined);
-  const frameCaret = useRef<Caret | null>(null);
-  const restoreCaret = useRef<Caret | null>(null);
   const {
     changed: textChanged,
     scrolled: textScrolled,
@@ -588,6 +593,7 @@ export function RenderFrame({
       }
       // The frame tells its view when a scroll rests.
       if (e.data?.type === "slashdocs:viewport") {
+        if (isOffset(e.data.top)) frameTop.current = e.data.top;
         reportViewport(textLinkAnchor(e.data.anchor) ?? undefined);
         textScrolled();
       }

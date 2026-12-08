@@ -1141,7 +1141,8 @@ type Theme = "dark" | "light";
   }
 
   // Report a short passage in the middle of the viewport, so other viewers
-  // can follow this reader. Debounced: one scroll fires many events.
+  // can follow this reader, and the scroll, which a load of the frame for a
+  // new token keeps. Debounced: one scroll fires many events.
   const VIEWPORT_QUOTE_LENGTH = 64;
   let viewportTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleViewport(): void {
@@ -1154,7 +1155,11 @@ type Theme = "dark" | "light";
     const view = d?.defaultView;
     if (!d?.body || !view) return;
     parent.postMessage(
-      { type: "slashdocs:viewport", anchor: viewportAnchor(d, view) },
+      {
+        type: "slashdocs:viewport",
+        anchor: viewportAnchor(d, view),
+        top: Math.round(view.scrollY),
+      },
       targetOrigin(),
     );
   }

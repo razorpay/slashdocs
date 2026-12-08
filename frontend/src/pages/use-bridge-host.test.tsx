@@ -24,12 +24,16 @@ afterEach(() => {
 });
 
 // The hook with an iframe in the page, as a consumer mounts it.
-function setup(url = URL_A, refresh = vi.fn(async () => undefined)) {
+function setup(
+  url = URL_A,
+  refresh = vi.fn(async () => undefined),
+  onRenew?: () => void,
+) {
   const frame = document.createElement("iframe");
   document.body.append(frame);
   const hook = renderHook(
     ({ url }) => {
-      const bridge = useBridgeHost("doc_a", url, { refresh });
+      const bridge = useBridgeHost("doc_a", url, { refresh, onRenew });
       bridge.ref.current = frame;
       return bridge;
     },
@@ -115,6 +119,22 @@ it("Retry gets a fresh token first, then waits for the frame again", async () =>
   expect(result.current.failed).toBe(false);
   send({ type: "slashdocs:ready" });
   expect(result.current.ready).toBe(true);
+});
+
+it("gets a fresh token when the token of the frame expired, at most once a minute", () => {
+  const onRenew = vi.fn();
+  const { send, refresh } = setup(URL_A, undefined, onRenew);
+  send({ type: "slashdocs:render-expired" }, window);
+  expect(refresh).not.toHaveBeenCalled();
+
+  send({ type: "slashdocs:render-expired" });
+  send({ type: "slashdocs:render-expired" });
+  expect(onRenew).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenCalledOnce();
+
+  act(() => vi.advanceTimersByTime(60_000));
+  send({ type: "slashdocs:render-expired" });
+  expect(refresh).toHaveBeenCalledTimes(2);
 });
 
 it("does not take a late ready of the old document after the address changes", () => {
