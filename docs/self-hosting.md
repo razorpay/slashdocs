@@ -677,6 +677,13 @@ text.
 | `SLASHDOCS_DEPLOYMENT`                      | `public`    | `public` or `org`. An org deployment gates login to `SLASHDOCS_ORG_DOMAINS`.                                                                                                                                                                                                                        |
 | `SLASHDOCS_ORG_DOMAINS`                     | unset       | Comma-separated org domains. Required when `SLASHDOCS_DEPLOYMENT=org`; also the login gate.                                                                                                                                                                                                         |
 | `SLASHDOCS_ORG_NAME`                        | unset       | Org display name used in share UI copy (e.g. "Anyone in Razorpay").                                                                                                                                                                                                                                 |
+| `SLASHDOCS_BRAND_NAME`                      | unset       | Product name shown instead of "slashdocs": page title, link previews, MCP server name and the MCP install buttons.                                                                                                                                                                                  |
+| `SLASHDOCS_BRAND_LOGO_FILE`                 | unset       | Path to an SVG (at most 256 KiB, no DOCTYPE) that replaces the header wordmark, and the favicon unless one is set. Served sandboxed from `/brand/logo.svg`.                                                                                                                                         |
+| `SLASHDOCS_BRAND_LOGO_DARK_FILE`            | unset       | Path to an SVG logo for the dark theme. Needs `SLASHDOCS_BRAND_LOGO_FILE`.                                                                                                                                                                                                                          |
+| `SLASHDOCS_BRAND_FAVICON_FILE`              | unset       | Path to an SVG favicon. Without it, the brand logo is the favicon.                                                                                                                                                                                                                                  |
+| `SLASHDOCS_BRAND_ACCENT_COLOR`              | unset       | `#rrggbb` accent for buttons, links and focus rings in both themes. Pick one with at least 4.5:1 contrast against white.                                                                                                                                                                            |
+| `SLASHDOCS_BRAND_DESCRIPTION`               | unset       | One-line description (at most 300 bytes) for the head and link previews of pages that are not documents. Default: "The collaborative workspace for agentic organizations."                                                                                                                          |
+| `SLASHDOCS_BRAND_LINK_PREVIEW_FILE`         | unset       | Path to a 1200×630 PNG (at most 2 MiB) that replaces the slashdocs card in link previews. Served from `/brand/link-preview.png`.                                                                                                                                                                    |
 | `SLASHDOCS_SLACK_LINK_PREVIEWS`             | `false`     | Set `true` to unfurl document links in Slack. Requires `SLASHDOCS_SLACK_BOT_TOKEN` and `SLASHDOCS_SLACK_SIGNING_SECRET`; startup fails without them. See [Slack link previews](comment-notifications.md#slack-link-previews).                                                                       |
 | `SLASHDOCS_SLACK_SIGNING_SECRET`            | unset       | Slack app signing secret, used to verify `/v1/slack/events` requests. Keep it in your secret store.                                                                                                                                                                                                 |
 | `BLOB_REGION`                               | `us-east-1` | AWS region for the S3 client.                                                                                                                                                                                                                                                                       |
@@ -684,6 +691,11 @@ text.
 | `BLOB_ACCESS_KEY_ID`                        | unset       | Override AWS-SDK default credential chain.                                                                                                                                                                                                                                                          |
 | `BLOB_SECRET_ACCESS_KEY`                    | unset       | Override AWS-SDK default credential chain.                                                                                                                                                                                                                                                          |
 | `BLOB_FORCE_PATH_STYLE`                     | `false`     | Set to `true` for MinIO and most non-AWS S3 implementations.                                                                                                                                                                                                                                        |
+
+With any `SLASHDOCS_BRAND_*` setting, the deployment counts as branded: `/`
+goes straight to sign-in instead of the slashdocs landing page, and the public
+header and footer drop the GitHub and self-hosting links. The CLI command,
+MCP tool descriptions and API identifiers keep the slashdocs name.
 
 `SLASHDOCS_KV_EVENTS_MODE=auto` attempts `LISTEN/NOTIFY` only when
 `SLASHDOCS_KV_EVENTS_LISTENER_DATABASE_URL` is explicitly set. Without that URL it
@@ -738,14 +750,14 @@ a review task for each approver. Each change writes one event in the database
 transaction of the change. A worker posts the event as JSON and deletes it when
 the webhook answers with a 2xx status.
 
-| `type`                     | When                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `approval.requested`       | The owner asks someone to approve                                                                            |
-| `approval.removed`         | The owner removes an approver, or an approver loses read access                                              |
-| `approval.approved`        | An approver approves                                                                                         |
-| `approval.rejected`        | An approver rejects                                                                                          |
-| `approval.revoked`         | An approver revokes their decision                                                                           |
-| `approval.version_created` | The current version of a document that has approvers changes (see below)                                     |
+| `type`                     | When                                                                     |
+| -------------------------- | ------------------------------------------------------------------------ |
+| `approval.requested`       | The owner asks someone to approve                                        |
+| `approval.removed`         | The owner removes an approver, or an approver loses read access          |
+| `approval.approved`        | An approver approves                                                     |
+| `approval.rejected`        | An approver rejects                                                      |
+| `approval.revoked`         | An approver revokes their decision                                       |
+| `approval.version_created` | The current version of a document that has approvers changes (see below) |
 
 ```json
 {

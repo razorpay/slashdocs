@@ -1,5 +1,6 @@
 import { Page, PageHeader, SettingsNav } from "@/components/layout/page";
 import { beat } from "@/lib/enter";
+import { productName } from "@/lib/brand";
 import { useTitle } from "@/lib/use-title";
 import { ArrowRight, Bot, Cable, ExternalLink, KeyRound, Rocket } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -23,7 +24,7 @@ export function DevelopersPage() {
       <SettingsNav />
       <PageHeader
         title="Developers"
-        description="Connect an agent over MCP, use slashdocs from a terminal, or build directly against the API."
+        description="Connect an agent over MCP, use the CLI from a terminal, or build directly against the API."
       />
 
       <div className="enter space-y-4" style={beat(2)}>
@@ -33,15 +34,15 @@ export function DevelopersPage() {
               <Cable className="h-4 w-4" /> Connect an MCP client
             </CardTitle>
             <CardDescription>
-              Connect directly to this slashdocs server. There is no CLI, local bridge,
-              or separate MCP process to install.
+              Connect directly to this {productName()} server. There is no CLI, local
+              bridge, or separate MCP process to install.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <McpConnect />
             <p className="text-pretty text-xs text-[var(--color-fg-muted)]">
-              Interactive clients open the normal slashdocs sign-in flow automatically;
-              unattended agents can use a bot token.
+              Interactive clients open the normal {productName()} sign-in flow
+              automatically; unattended agents can use a bot token.
             </p>
           </CardContent>
         </Card>

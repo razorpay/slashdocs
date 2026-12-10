@@ -42,6 +42,7 @@ import {
 import { cn } from "@/lib/cn";
 import { useEditDraft } from "@/lib/edit-drafts";
 import { publicURL } from "@/lib/config";
+import { productName } from "@/lib/brand";
 import { queryKeys } from "@/lib/queryKeys";
 import {
   ROLES,
@@ -413,10 +414,10 @@ export function ShareSheet({
       : noUserMatch
         ? isPublic
           ? "None of your contacts match. You can share with anyone who signed in once."
-          : "No slashdocs user matches. They need to sign in once before you can share with them."
+          : `No ${productName()} user matches. They need to sign in once before you can share with them.`
         : isPublic
           ? "Enter a full email, or add a bot by its address. People you share with appear as you type."
-          : "Search existing slashdocs users by email, or add a bot by its address.";
+          : `Search existing ${productName()} users by email, or add a bot by its address.`;
   const changeMode = (mode: ShareMode) => {
     setShareMode(mode);
     setPicked(null);
