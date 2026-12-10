@@ -23,6 +23,7 @@ import {
   ThemeArt,
 } from "@/components/marketing/doc-art";
 import { RazorSenseBackdrop } from "@/components/razorsense-backdrop";
+import { isBranded } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { publicURL } from "@/lib/config";
 import { useMe } from "@/lib/hooks";
@@ -108,6 +109,9 @@ export function LandingPage() {
   useTitle();
   const me = useMe();
   if (me.data) return <Navigate to="/app/documents" replace />;
+  // A branded deployment is an organization's own workspace, not the place
+  // to learn how to self-host slashdocs: its front door is sign-in.
+  if (isBranded()) return <Navigate to="/login" replace />;
   return (
     <div className="relative isolate min-h-full overflow-x-clip bg-[var(--color-bg)]">
       <RazorSenseBackdrop framing="halo" className="h-[600px]" />

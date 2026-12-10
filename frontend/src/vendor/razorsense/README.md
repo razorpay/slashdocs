@@ -15,6 +15,8 @@ Local changes:
   FPS monitor runs only while the render loop runs.
 - Each tier renders fewer pixels: about 1080p at most, at 1x.
 - `dispose()` and the GPU check release their WebGL contexts.
+- A `centerGradientMapSrc` prop overrides the center ellipse's gradient map,
+  so a deployment's brand gradient can recolor all of it.
 - Assets load from `/razorsense` on our own origin, not from a CDN.
   `frontend/public/razorsense` holds only the files of the default preset
   in both themes. Copy more from `@razorpay/blade/assets/spark` to use
