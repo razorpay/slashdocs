@@ -66,6 +66,10 @@ spec:
             - name: SLASHDOCS_PREVIOUS_ORIGINS
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.origins.renderAllowedHosts }}
+            - name: SLASHDOCS_RENDER_ALLOWED_HOSTS
+              value: {{ . | quote }}
+            {{- end }}
             - name: SLASHDOCS_DEPLOYMENT
               value: {{ .Values.deployment.mode | quote }}
             - name: SLASHDOCS_GOOGLE_GROUPS_ENABLED
