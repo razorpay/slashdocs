@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Logo } from "./logo";
-import { productName } from "@/lib/brand";
+import { isBranded, productName } from "@/lib/brand";
 
 export const REPO_URL = "https://github.com/razorpay/slashdocs";
 export const SELF_HOSTING_URL = `${REPO_URL}/blob/master/docs/self-hosting.md`;
@@ -16,9 +16,12 @@ export function SiteHeader({ children }: { children?: React.ReactNode }) {
         <Logo className="h-4 w-auto sm:h-5" />
       </Link>
       <nav className="-mr-3 flex items-center gap-1">
-        <a href={REPO_URL} target="_blank" rel="noreferrer" className={siteLink}>
-          <GithubIcon /> GitHub
-        </a>
+        {/* A branded deployment is not where people go to get slashdocs. */}
+        {!isBranded() && (
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className={siteLink}>
+            <GithubIcon /> GitHub
+          </a>
+        )}
         {children}
       </nav>
     </header>
@@ -29,19 +32,25 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-[var(--color-border)]">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-8 text-sm text-[var(--color-fg-muted)]">
-        <span>slashdocs is open source under the MIT License.</span>
+        <span>
+          {isBranded()
+            ? `${productName()} runs on slashdocs, open source under the MIT License.`
+            : "slashdocs is open source under the MIT License."}
+        </span>
         <nav className="-mx-3 flex flex-wrap">
           <a href={REPO_URL} target="_blank" rel="noreferrer" className={siteLink}>
             Source
           </a>
-          <a
-            href={SELF_HOSTING_URL}
-            target="_blank"
-            rel="noreferrer"
-            className={siteLink}
-          >
-            Self-hosting
-          </a>
+          {!isBranded() && (
+            <a
+              href={SELF_HOSTING_URL}
+              target="_blank"
+              rel="noreferrer"
+              className={siteLink}
+            >
+              Self-hosting
+            </a>
+          )}
           <a href="/api-docs" className={siteLink}>
             API docs
           </a>

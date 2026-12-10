@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { brandLogo, productName, productSlug } from "./brand";
+import { brandLogo, isBranded, productName, productSlug } from "./brand";
 
 afterEach(() => {
   delete window.__SLASHDOCS_BRAND__;
@@ -9,6 +9,7 @@ it("keeps the slashdocs name and wordmark without a brand", () => {
   expect(productName()).toBe("slashdocs");
   expect(productSlug()).toBe("slashdocs");
   expect(brandLogo()).toBeNull();
+  expect(isBranded()).toBe(false);
 });
 
 it("uses the brand that the server injects", () => {
@@ -19,6 +20,7 @@ it("uses the brand that the server injects", () => {
   };
   expect(productName()).toBe("Acme Artifacts");
   expect(productSlug()).toBe("acme-artifacts");
+  expect(isBranded()).toBe(true);
   expect(brandLogo()).toEqual({
     light: "/brand/logo.svg?v=1",
     dark: "/brand/logo-dark.svg?v=2",

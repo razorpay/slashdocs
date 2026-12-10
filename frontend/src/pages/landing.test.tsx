@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, APIError } from "@/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -43,11 +43,27 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete window.__SLASHDOCS_BRAND__;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe("LandingPage", () => {
+  it("sends visitors of a branded deployment to sign-in", async () => {
+    window.__SLASHDOCS_BRAND__ = { name: "Acme Artifacts" };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<p>sign-in page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("sign-in page")).toBeInTheDocument();
+  });
+
   it("says that editors fix the words in place", async () => {
     renderPage(<LandingPage />);
     expect(await screen.findByText(/editors fix words in place/)).toBeInTheDocument();

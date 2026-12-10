@@ -13,6 +13,12 @@ function injectedBrand() {
   return typeof window !== "undefined" ? window.__SLASHDOCS_BRAND__ : undefined;
 }
 
+// isBranded reports whether the operator set a brand. A branded deployment is
+// an organization's own workspace: it skips the slashdocs marketing pages.
+export function isBranded(): boolean {
+  return injectedBrand() !== undefined;
+}
+
 // productName is the name people see for this deployment.
 export function productName(): string {
   return injectedBrand()?.name?.trim() || DEFAULT_PRODUCT_NAME;

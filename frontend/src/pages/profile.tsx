@@ -1,6 +1,7 @@
 import { NotificationToggle } from "@/components/notification-toggle";
 import { Page, PageHeader, SettingsNav } from "@/components/layout/page";
 import { beat } from "@/lib/enter";
+import { productName } from "@/lib/brand";
 import { useTitle } from "@/lib/use-title";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -64,7 +65,7 @@ export function ProfilePage() {
       <SettingsNav />
       <PageHeader
         title="Profile"
-        description="How you appear, and how slashdocs works for you."
+        description={`How you appear, and how ${productName()} works for you.`}
       />
       <div className="enter space-y-4" style={beat(2)}>
         {/* Narrow screens put Sign out under the identity. */}
@@ -96,7 +97,7 @@ export function ProfilePage() {
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Choose how slashdocs looks to you.</CardDescription>
+            <CardDescription>Choose how {productName()} looks to you.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-3 gap-0.5 rounded-sm bg-[var(--color-surface-muted)] p-0.5 ring-1 ring-[var(--color-border)] dark:ring-transparent">
