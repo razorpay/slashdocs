@@ -45,6 +45,15 @@ scripts, styles, fonts, images, media, frames, workers and `fetch`/WebSocket
 connections are limited to those hosts and the render origin, and forms cannot
 be submitted anywhere. Links still open normally.
 
+The pages that slashdocs builds for Markdown, MDX, CSV, notebook and code
+documents load their fonts from Google Fonts and KaTeX and Mermaid from
+jsDelivr. For math, diagrams and fonts to work in those pages, the list must
+include `fonts.googleapis.com,fonts.gstatic.com,cdn.jsdelivr.net`. Listing
+`cdn.jsdelivr.net` lets every document load any package published there, so
+weigh that against what your documents need
+([#346](https://github.com/razorpay/slashdocs/issues/346) tracks serving these
+assets from the deployment itself).
+
 Direct visits to frontend pages on the render hostname redirect to the app
 hostname. Tokenized `/v/...` and `/print/...` document routes continue to run
 on the render hostname.
