@@ -888,6 +888,63 @@ document needs images, embed them as data URLs:
 <img src="data:image/png;base64,..." alt="diagram" />
 ```
 
+## Backup and restore
+
+A backup is the Postgres database and the blob bucket, taken so that they
+match. The server keeps nothing else on disk. Keep `SESSION_SECRET` and the
+sign-in settings with the backup, in your secret manager: a restore with a
+different `SESSION_SECRET` signs everyone out and disconnects every MCP
+client, and accounts are keyed by the OIDC issuer URL (see
+[Configure sign-in](#configure-sign-in)).
+
+### Taking a consistent backup without downtime
+
+The server writes the blob of a version before it commits the row in
+`versions` that names it (`html_blob_key`). It deletes a blob only after a
+commit has replaced it: the snapshot of a version open for live editing,
+when a newer snapshot or the seal takes its place. So copy, dump, then copy
+again, and never delete from the copy:
+
+```bash
+rclone copy s3:slashdocs-documents backup/blobs     # 1. copy the bucket
+pg_dump --format=custom --file=backup/slashdocs.dump "$DATABASE_URL"   # 2.
+rclone copy s3:slashdocs-documents backup/blobs     # 3. copy it again
+```
+
+Any S3 copy that only adds files works in place of `rclone copy`, such as
+`aws s3 sync` without `--delete`. The second copy picks up the blobs that
+were written during the dump. The dump can still name a live-edit snapshot
+that was replaced and deleted before the second copy reached it, so check
+the backup by restoring it into a scratch database, which also proves that
+the dump restores:
+
+```bash
+createdb slashdocs_check
+pg_restore --no-owner --no-privileges -d slashdocs_check backup/slashdocs.dump
+psql -At -d slashdocs_check -c 'SELECT DISTINCT html_blob_key FROM versions' |
+  while read -r key; do [ -f "backup/blobs/$key" ] || echo "missing: $key"; done
+dropdb slashdocs_check
+```
+
+If a key is missing, take the dump and the second copy again. A key that
+stays missing over several tries points at the bucket, not at live editing.
+
+The copy also holds blobs that no version names: the versions of deleted
+documents, which the server keeps in the bucket on purpose (#104), and
+live-edit snapshots that were replaced after the first copy. The check
+ignores them, and a restore leaves them unused.
+
+### Restoring
+
+1. Stop the server, or start the restore on a new database and bucket.
+2. Restore the dump into an empty database:
+   `pg_restore --no-owner --no-privileges -d "$DATABASE_URL" backup/slashdocs.dump`.
+3. Copy the blobs into the bucket: `rclone copy backup/blobs s3:slashdocs-documents`.
+4. Start the server with the same `SESSION_SECRET` and sign-in settings.
+   Use the release that took the backup, or a newer one: the server migrates
+   an older schema at start, but an older release cannot run on a newer one
+   (see [Upgrading](#upgrading)).
+
 ## Upgrading
 
 Postgres migrations are applied automatically at startup unless
@@ -934,7 +991,8 @@ after its last edit, so apply it when nobody edited for that time.
       secret manager.
 - [ ] OAuth/OIDC redirect URIs registered at the IdP match `SLASHDOCS_APP_ORIGIN`.
 - [ ] `ALLOWED_OAUTH_DOMAINS` set if you don't want public sign-ups.
-- [ ] Postgres backups configured.
+- [ ] Postgres and the blob bucket backed up together, and a restore tested
+      (see [Backup and restore](#backup-and-restore)).
 - [ ] If notifications are on: each provider's secret in a secret manager, and
       outbound HTTPS to each configured provider allowed.
 - [ ] Blob storage versioning / lifecycle rules configured.
