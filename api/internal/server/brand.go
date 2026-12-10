@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"image"
+	_ "image/png" // registers the PNG decoder for image.DecodeConfig
 	"io"
 	"net/http"
 	"regexp"
@@ -23,6 +25,21 @@ const DefaultProductName = "slashdocs"
 // maxBrandSVGBytes bounds a brand logo or favicon. A wordmark or icon is a few
 // kilobytes; the limit only stops an operator from shipping a raster in an SVG.
 const maxBrandSVGBytes = 256 << 10
+
+// maxBrandLinkPreviewBytes bounds the link preview image. Slack, Teams and
+// others fetch it for every link; a 1200×630 card is usually under 300 KiB.
+const maxBrandLinkPreviewBytes = 2 << 20
+
+// The link preview image is a 1200×630 PNG, the size og:image:width and
+// og:image:height announce.
+const (
+	linkPreviewWidth  = 1200
+	linkPreviewHeight = 630
+)
+
+// DefaultProductDescription describes the product in the head of every page
+// that is not a document.
+const DefaultProductDescription = "The collaborative workspace for agentic organizations."
 
 var brandAccentPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -39,33 +56,49 @@ type BrandSettings struct {
 	Favicon []byte
 	// AccentColor is a #rrggbb color for buttons, links and focus rings.
 	AccentColor string
+	// Description replaces the slashdocs tagline in the head, and so the link
+	// preview, of every page that is not a document.
+	Description string
+	// LinkPreview is a 1200×630 PNG that replaces the slashdocs card in link
+	// previews of every page.
+	LinkPreview []byte
 }
 
 // Brand is a validated BrandSettings, ready to serve.
 type Brand struct {
 	name        string
+	description string
 	accentColor string
 	assets      map[string]brandAsset
 }
 
 type brandAsset struct {
-	body    []byte
-	version string
+	body        []byte
+	version     string
+	contentType string
 }
 
 const (
-	brandLogoPath     = "logo.svg"
-	brandLogoDarkPath = "logo-dark.svg"
-	brandFaviconPath  = "favicon.svg"
+	brandLogoPath        = "logo.svg"
+	brandLogoDarkPath    = "logo-dark.svg"
+	brandFaviconPath     = "favicon.svg"
+	brandLinkPreviewPath = "link-preview.png"
 )
 
 // ParseBrand validates settings. Each SVG must be a well-formed SVG document
-// without a DOCTYPE and at most 256 KiB, so a misconfigured file stops the
-// server at boot rather than showing a broken header.
+// without a DOCTYPE and at most 256 KiB, and the link preview a 1200×630 PNG of
+// at most 2 MiB, so a misconfigured file stops the server at boot rather than
+// showing a broken header or card.
 func ParseBrand(settings BrandSettings) (Brand, error) {
-	b := Brand{name: strings.TrimSpace(settings.Name), assets: map[string]brandAsset{}}
+	b := Brand{
+		name:        strings.TrimSpace(settings.Name),
+		description: strings.TrimSpace(settings.Description),
+	}
 	if strings.ContainsAny(b.name, "\r\n") || len(b.name) > 80 {
 		return Brand{}, errors.New("brand name must be one line of at most 80 bytes")
+	}
+	if strings.ContainsAny(b.description, "\r\n") || len(b.description) > 300 {
+		return Brand{}, errors.New("brand description must be one line of at most 300 bytes")
 	}
 	if settings.AccentColor != "" {
 		if !brandAccentPattern.MatchString(settings.AccentColor) {
@@ -73,6 +106,18 @@ func ParseBrand(settings BrandSettings) (Brand, error) {
 		}
 		b.accentColor = strings.ToLower(settings.AccentColor)
 	}
+	assets, err := parseBrandAssets(settings)
+	if err != nil {
+		return Brand{}, err
+	}
+	b.assets = assets
+	return b, nil
+}
+
+// parseBrandAssets validates the brand files and returns them by their path
+// under /brand/.
+func parseBrandAssets(settings BrandSettings) (map[string]brandAsset, error) {
+	assets := map[string]brandAsset{}
 	for _, file := range []struct {
 		path, label string
 		body        []byte
@@ -85,17 +130,41 @@ func ParseBrand(settings BrandSettings) (Brand, error) {
 			continue
 		}
 		if err := validateBrandSVG(file.body); err != nil {
-			return Brand{}, fmt.Errorf("brand %s: %w", file.label, err)
+			return nil, fmt.Errorf("brand %s: %w", file.label, err)
 		}
-		sum := sha256.Sum256(file.body)
-		b.assets[file.path] = brandAsset{body: file.body, version: hex.EncodeToString(sum[:6])}
+		assets[file.path] = newBrandAsset(file.body, "image/svg+xml")
 	}
-	if _, ok := b.assets[brandLogoDarkPath]; ok {
-		if _, ok := b.assets[brandLogoPath]; !ok {
-			return Brand{}, errors.New("brand dark logo needs a logo")
+	if settings.LinkPreview != nil {
+		if err := validateLinkPreview(settings.LinkPreview); err != nil {
+			return nil, fmt.Errorf("brand link preview: %w", err)
+		}
+		assets[brandLinkPreviewPath] = newBrandAsset(settings.LinkPreview, "image/png")
+	}
+	if _, ok := assets[brandLogoDarkPath]; ok {
+		if _, ok := assets[brandLogoPath]; !ok {
+			return nil, errors.New("brand dark logo needs a logo")
 		}
 	}
-	return b, nil
+	return assets, nil
+}
+
+func newBrandAsset(body []byte, contentType string) brandAsset {
+	sum := sha256.Sum256(body)
+	return brandAsset{body: body, version: hex.EncodeToString(sum[:6]), contentType: contentType}
+}
+
+func validateLinkPreview(body []byte) error {
+	if len(body) > maxBrandLinkPreviewBytes {
+		return fmt.Errorf("file is %d bytes, more than %d", len(body), maxBrandLinkPreviewBytes)
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || format != "png" {
+		return errors.New("file is not a PNG image")
+	}
+	if config.Width != linkPreviewWidth || config.Height != linkPreviewHeight {
+		return fmt.Errorf("image is %d×%d, want %d×%d", config.Width, config.Height, linkPreviewWidth, linkPreviewHeight)
+	}
+	return nil
 }
 
 func validateBrandSVG(body []byte) error {
@@ -134,9 +203,24 @@ func (b Brand) ProductName() string {
 	return b.name
 }
 
+// ProductDescription is the brand description, or the slashdocs tagline
+// without one.
+func (b Brand) ProductDescription() string {
+	if b.description == "" {
+		return DefaultProductDescription
+	}
+	return b.description
+}
+
+// linkPreviewURL is the path of the brand's link preview image, or "" to keep
+// the slashdocs card.
+func (b Brand) linkPreviewURL() string {
+	return b.assetURL(brandLinkPreviewPath)
+}
+
 // isBranded reports whether any brand setting differs from the slashdocs look.
 func (b Brand) isBranded() bool {
-	return b.name != "" || b.accentColor != "" || len(b.assets) > 0
+	return b.name != "" || b.description != "" || b.accentColor != "" || len(b.assets) > 0
 }
 
 func (b Brand) assetURL(path string) string {
@@ -195,9 +279,9 @@ func (b Brand) applyToShell(index []byte) []byte {
 	return bytes.Replace(index, []byte("</head>"), append(b.shellFragment(), "</head>"...), 1)
 }
 
-// serveBrandAsset serves a brand SVG. The SVG is untrusted markup, so the
-// response is sandboxed: a script inside it cannot run, even when the file is
-// opened directly.
+// serveBrandAsset serves a brand SVG or the link preview PNG. An SVG is
+// untrusted markup, so the response is sandboxed: a script inside it cannot
+// run, even when the file is opened directly.
 func (b Brand) serveBrandAsset(c *gin.Context) {
 	asset, ok := b.assets[strings.TrimPrefix(c.Param("file"), "/")]
 	if !ok {
@@ -207,5 +291,5 @@ func (b Brand) serveBrandAsset(c *gin.Context) {
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "public, max-age=86400")
-	c.Data(http.StatusOK, "image/svg+xml", asset.body)
+	c.Data(http.StatusOK, asset.contentType, asset.body)
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -73,7 +74,7 @@ func registerFrontendRoutes(r *gin.Engine, h handlers) {
 	appOrigin := strings.TrimRight(h.deps.appOrigin, "/")
 	var previewImage string
 	if appOrigin != "" {
-		previewImage = appOrigin + linkPreviewImage
+		previewImage = appOrigin + cmp.Or(h.deps.brand.linkPreviewURL(), linkPreviewImage)
 	}
 
 	assets := subOrEmpty(dist, "assets")
@@ -114,7 +115,7 @@ func registerFrontendRoutes(r *gin.Engine, h handlers) {
 		}
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_PUBLIC_URL_VALUE__"), []byte(appOrigin))
 		index = bytes.ReplaceAll(index, []byte("__SLASHDOCS_BUILD_VALUE__"), []byte(h.deps.frontendBuild))
-		head := appHead(h.deps.brand.ProductName())
+		head := appHead(h.deps.brand)
 		if id, ok := documentPageID(urlPath); ok {
 			// The head depends on who asks: no shared cache may keep the page, and
 			// the browser must ask again before it reuses it.

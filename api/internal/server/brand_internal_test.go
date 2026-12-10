@@ -1,6 +1,9 @@
 package server
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -134,5 +137,59 @@ func TestMCPServerInstructionsNameTheBrand(t *testing.T) {
 	b := mustParseBrand(t, BrandSettings{Name: "Acme Artifacts"})
 	if got := mcpServerInstructions(b); !strings.HasPrefix(got, "Acme Artifacts is this organization's name for its slashdocs server") {
 		t.Errorf("branded instructions = %q", got)
+	}
+}
+
+func testPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestParseBrandChecksTheLinkPreviewAndDescription(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings BrandSettings
+		want     string
+	}{
+		{"preview is not a PNG", BrandSettings{LinkPreview: []byte(testBrandLogo)}, "not a PNG"},
+		{"preview has the wrong size", BrandSettings{LinkPreview: testPNG(t, 600, 315)}, "600×315"},
+		{"preview is too large", BrandSettings{LinkPreview: make([]byte, maxBrandLinkPreviewBytes+1)}, "more than"},
+		{"description spans lines", BrandSettings{Description: "a\nb"}, "one line"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseBrand(tc.settings)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestBrandServesTheLinkPreviewAsAPNG(t *testing.T) {
+	preview := testPNG(t, linkPreviewWidth, linkPreviewHeight)
+	b := mustParseBrand(t, BrandSettings{LinkPreview: preview, Description: "Acme's documents"})
+	if b.ProductDescription() != "Acme's documents" {
+		t.Errorf("ProductDescription = %q", b.ProductDescription())
+	}
+	url := b.linkPreviewURL()
+	if !strings.HasPrefix(url, "/brand/link-preview.png?v=") {
+		t.Fatalf("linkPreviewURL = %q", url)
+	}
+	r := gin.New()
+	r.GET("/brand/*file", b.serveBrandAsset)
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, url, nil))
+	if rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), preview) {
+		t.Fatalf("status = %d, %d bytes", rr.Code, rr.Body.Len())
+	}
+	if got := rr.Header().Get("Content-Type"); got != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png", got)
+	}
+	if (Brand{}).ProductDescription() != DefaultProductDescription || (Brand{}).linkPreviewURL() != "" {
+		t.Error("an empty brand changed the description or the link preview")
 	}
 }

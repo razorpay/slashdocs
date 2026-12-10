@@ -48,8 +48,8 @@ type pageHead struct {
 }
 
 // appHead is the head of every page that is not a document page.
-func appHead(siteName string) pageHead {
-	return pageHead{Title: siteName, Description: "The collaborative workspace for agentic organizations.", SiteName: siteName}
+func appHead(brand Brand) pageHead {
+	return pageHead{Title: brand.ProductName(), Description: brand.ProductDescription(), SiteName: brand.ProductName()}
 }
 
 // lockedDocumentHead is the head of a document page for a caller who may not
@@ -58,7 +58,8 @@ func lockedDocumentHead(siteName string) pageHead {
 	return pageHead{Title: siteName + " document", Description: "Sign in to see if you have access", SiteName: siteName}
 }
 
-// linkPreviewImage is the path of the link preview image in the web app build.
+// linkPreviewImage is the path of the slashdocs link preview image in the web
+// app build. A brand can replace it (Brand.linkPreviewURL).
 const linkPreviewImage = "/link-preview.png"
 
 func (p pageHead) render(ctx context.Context) []byte {

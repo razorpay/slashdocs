@@ -1,8 +1,11 @@
 package server_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -290,4 +293,24 @@ func TestDocumentPageHeadUsesTheBrandName(t *testing.T) {
 		"<title>Acme Artifacts</title>",
 		`<meta property="og:title" content="Acme Artifacts document" />`,
 	)
+}
+
+func TestPagesUseTheBrandDescriptionAndLinkPreview(t *testing.T) {
+	var preview bytes.Buffer
+	if err := png.Encode(&preview, image.NewRGBA(image.Rect(0, 0, 1200, 630))); err != nil {
+		t.Fatal(err)
+	}
+	brand, err := server.ParseBrand(server.BrandSettings{Name: "Acme Artifacts", Description: "Acme's documents", LinkPreview: preview.Bytes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newShellTestEnv(t, server.Config{Environment: "test", AppOrigin: "https://docs.example", Brand: brand})
+	for _, path := range []string{"/", "/app/d/" + e.doc.ID} {
+		body := getPage(t, e.h, path, &fixtureViewer).Body.String()
+		assertContains(t, body, `<meta property="og:image" content="https://docs.example/brand/link-preview.png?v=`)
+		if strings.Contains(body, "/link-preview.png\"") {
+			t.Errorf("%s: the page still uses the slashdocs card:\n%s", path, body)
+		}
+	}
+	assertContains(t, getPage(t, e.h, "/", nil).Body.String(), `<meta name="description" content="Acme&#39;s documents" />`)
 }

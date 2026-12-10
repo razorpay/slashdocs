@@ -265,12 +265,13 @@ func loadDeploymentSettings() (deploymentSettings, error) {
 }
 
 // loadBrand reads the optional brand settings. A logo, dark logo or favicon is
-// a path to an SVG file; a file that is missing or not a valid SVG stops the
-// server at boot.
+// a path to an SVG file, and the link preview a path to a PNG file; a file
+// that is missing or not valid stops the server at boot.
 func loadBrand(getenv func(string) string, readFile func(string) ([]byte, error)) (server.Brand, error) {
 	settings := server.BrandSettings{
 		Name:        getenv("SLASHDOCS_BRAND_NAME"),
 		AccentColor: getenv("SLASHDOCS_BRAND_ACCENT_COLOR"),
+		Description: getenv("SLASHDOCS_BRAND_DESCRIPTION"),
 	}
 	for _, file := range []struct {
 		env    string
@@ -279,6 +280,7 @@ func loadBrand(getenv func(string) string, readFile func(string) ([]byte, error)
 		{"SLASHDOCS_BRAND_LOGO_FILE", &settings.Logo},
 		{"SLASHDOCS_BRAND_LOGO_DARK_FILE", &settings.LogoDark},
 		{"SLASHDOCS_BRAND_FAVICON_FILE", &settings.Favicon},
+		{"SLASHDOCS_BRAND_LINK_PREVIEW_FILE", &settings.LinkPreview},
 	} {
 		path := getenv(file.env)
 		if path == "" {
