@@ -31,7 +31,7 @@ services:
   # milliseconds. Its posix backend maps each top-level directory to a bucket,
   # so a mkdir creates the document bucket.
   blob:
-    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    image: versity/versitygw:v1.8.0@sha256:30292fc2eeacc67a36993b01f7a7a5e3361a19cced0e80c1d71cfa2a4b0a2499
     entrypoint:
       - /bin/sh
       - -c
