@@ -343,6 +343,30 @@ Compose starts only slashdocs and Dex, not the bundled Postgres and versitygw.
 Other `docker compose` commands, such as `make e2e`, do not read this file.
 For production, also replace Dex and the dev secrets, or use [Docker](#docker) or [Helm](#kubernetes-with-helm).
 
+### Keeping versitygw data in a host directory
+
+The compose stack keeps versitygw's data in a named volume. Its `posix`
+backend stores object metadata in user extended attributes (`user.*`
+xattrs), so the directory it serves must support them. Named volumes and
+ext4 or XFS on Linux do. A bind mount from macOS does not, and versitygw
+exits at start with `xattr check failed: xattrs are not supported on this
+filesystem`. To serve such a directory, keep the metadata in a second
+directory with `--sidecar`:
+
+```yaml
+services:
+  blob:
+    entrypoint:
+      - /bin/sh
+      - -c
+      - mkdir -p /data/slashdocs-documents && exec versitygw --quiet --port :9000 posix --sidecar /meta /data
+    volumes:
+      - ./blob-data:/data
+      - ./blob-meta:/meta
+```
+
+Back up and restore the two directories together.
+
 ## Docker
 
 Build the image from source, or pull the prebuilt image from Docker Hub.
@@ -965,3 +989,10 @@ Set `SLASHDOCS_INSTALL_DIR` to choose the directory.
 
 For self-hosted instances, pass the URL to `slashdocs auth login` so the
 CLI knows which server to authenticate against.
+
+A signed CLI updates itself from its server after a command, and each update
+also rewrites the `slashdocs` agent skill in `~/.agents/skills/` and
+`~/.claude/skills/`. Set `SLASHDOCS_DISABLE_AUTO_UPDATE=1` where that must
+not happen, such as in provisioning scripts and CI, and run `slashdocs update`
+when you choose. A CLI built without a signing key never updates itself:
+run the installer again to update it.
