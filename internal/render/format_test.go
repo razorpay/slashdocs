@@ -105,6 +105,22 @@ func TestMarkdownContents(t *testing.T) {
 	contains(t, Markdown.Page([]byte("## One\n\n## Two\n")), nil, `class="contents"`)
 }
 
+// The page checks KaTeX against pinned hashes, so a changed file on the CDN
+// does not run.
+func TestMarkdownPinsKatex(t *testing.T) {
+	page := string(Markdown.Page([]byte("So $a_1$.")))
+	for _, tag := range []string{`<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@`, `<script defer src="https://cdn.jsdelivr.net/npm/katex@`} {
+		i := strings.Index(page, tag)
+		if i < 0 {
+			t.Fatalf("page lacks %q", tag)
+		}
+		el := page[i : i+strings.Index(page[i:], ">")]
+		if !strings.Contains(el, ` integrity="sha384-`) || !strings.Contains(el, ` crossorigin="anonymous"`) {
+			t.Errorf("%s has no integrity hash", el)
+		}
+	}
+}
+
 func TestMarkdownLoadsNoScriptsItDoesNotNeed(t *testing.T) {
 	contains(t, Markdown.Page([]byte("# Plain\n\nNo $ math here.")), []string{`<h1 id="plain">Plain</h1>`}, "<script", "katex")
 }
