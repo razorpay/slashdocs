@@ -4,9 +4,10 @@
 Postgres, S3-compatible blob storage, and an OpenID Connect identity
 provider (Google, Okta, Entra ID, Keycloak, Dex, ...).
 
-This guide covers three deployment paths:
+This guide covers four deployment paths:
 
 - [Docker](#docker)
+- [Floo](#deploy-on-floo)
 - [Kubernetes with Helm](#kubernetes-with-helm)
 - [Bare metal / systemd](#bare-metal--systemd)
 
@@ -375,6 +376,70 @@ reference tables below document them too.
 For production, sit slashdocs behind a TLS-terminating reverse proxy (nginx,
 Caddy, Cloudflare, ALB, etc.) and set `SLASHDOCS_APP_ORIGIN` / `SLASHDOCS_RENDER_ORIGIN` to
 the public HTTPS URLs.
+
+## Deploy on Floo
+
+[Floo](https://getfloo.com) is a platform where your agent builds and runs
+production web apps: hosting, managed Postgres, secrets and environment
+variables, and logs, managed through its
+[MCP server](https://getfloo.com/docs/guides/mcp) and API. On this path Floo
+runs the slashdocs container and provides the Postgres database, so there is
+no VM, reverse proxy, or database server to operate. Two requirements stay
+bring-your-own, exactly as in the [Docker](#docker) path: S3-compatible blob
+storage (`BLOB_*`) and the OIDC identity provider (see
+[Configure sign-in](#configure-sign-in)). Floo's own file storage and sign-in
+do not replace those two: slashdocs talks to its bucket over the S3 API and
+authenticates humans through its own OIDC configuration.
+
+1. **Connect your agent to Floo.** Add the remote MCP server
+   (`https://api.getfloo.com/mcp`, Streamable HTTP) to your agent and sign in,
+   or authenticate with a Floo API key as a bearer token. See the
+   [Floo MCP guide](https://getfloo.com/docs/guides/mcp).
+2. **Create the app and its database.** Ask the agent to create a Floo app
+   from this repository (the root [`Dockerfile`](../Dockerfile) builds the
+   frontend and the single Go binary, which listens on port 8080) and to
+   provision a managed Postgres database for it. Pin a released version
+   rather than tracking `master`, the same way the Docker path pins an image
+   tag.
+3. **Route two hostnames to the app.** slashdocs still needs separate app and
+   render hostnames (see [Requirements](#requirements)): point both
+   `slashdocs.example.com` and `render.slashdocs.example.com` at the Floo app
+   and let Floo terminate TLS. Do not set
+   `SLASHDOCS_ALLOW_UNSAFE_RENDER_ORIGIN` to work around having only one
+   hostname. Only the app port (8080) is routed; the metrics listener on
+   `SLASHDOCS_METRICS_PORT` (9090) stays unexposed.
+4. **Set environment variables and secrets** in the app's Floo configuration,
+   using the connection string of the Floo Postgres database for
+   `DATABASE_URL` exactly as Floo provides it:
+
+   ```text
+   DATABASE_URL=postgres://...   # from the app's Floo Postgres database
+   BLOB_BUCKET=slashdocs-prod
+   BLOB_REGION=us-east-1
+   BLOB_ACCESS_KEY_ID=AKIA...
+   BLOB_SECRET_ACCESS_KEY=...
+   SLASHDOCS_APP_ORIGIN=https://slashdocs.example.com
+   SLASHDOCS_RENDER_ORIGIN=https://render.slashdocs.example.com
+   GOOGLE_OAUTH_CLIENT_ID=...
+   GOOGLE_OAUTH_CLIENT_SECRET=...
+   SESSION_SECRET=...            # at least 32 random bytes
+   ```
+
+   For a non-AWS bucket also set `BLOB_ENDPOINT` and
+   `BLOB_FORCE_PATH_STYLE=true`, and swap the Google pair for the
+   `SLASHDOCS_OIDC_*` variables if you use another provider. Keep
+   `SESSION_SECRET`, the OAuth/OIDC secret, and the blob keys in Floo's
+   secret store rather than in the repository. Register
+   `https://slashdocs.example.com/v1/auth/google/callback` (or
+   `.../v1/auth/oidc/callback`) as the redirect URI at your provider.
+5. **Deploy.** Migrations run at startup as usual. Check the app logs in Floo
+   if the first boot fails; the usual causes are the same as elsewhere in
+   this guide: mismatched app/render hostnames, both sign-in providers set,
+   or an unreachable bucket.
+
+Upgrades are a redeploy of the new version through the agent; back up the
+Floo Postgres database and keep bucket versioning on, per the
+[Production checklist](#production-checklist).
 
 ## Kubernetes with Helm
 
