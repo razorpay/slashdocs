@@ -297,8 +297,13 @@ export function CommentPopovers({
   const place = deleted ? placedAnchor?.last : placedAnchor;
   const rect = place?.rect ?? null;
   // Until the bridge reports the anchor, a thread waits, so it does not
-  // jump; one whose text or pin is gone floats at the top right.
-  const placed = !!rect || (!!activeComment && unanchoredComments.has(activeComment));
+  // jump; one whose text or pin is gone floats at the top right, and so does
+  // one whose text the frame could not bring into view, as in a tab it did
+  // not open: the frame answered, and there is no box.
+  const placed =
+    !!rect ||
+    (!!activeComment && unanchoredComments.has(activeComment)) ||
+    anchor?.id === activeComment;
   const clustered = cluster && comments.filter((c) => cluster.ids.includes(c.id));
   const open = ((draft || thread) && placed) || deleted;
   useEffect(() => {
