@@ -257,7 +257,7 @@ export function MentionTextarea({
           // Two lines that grow with the text to about twelve, and stay in
           // the popover. A drag sets a fixed height that stops the growth,
           // so only a browser without field-sizing gets the drag handle.
-          className="block max-h-[min(35vh,256px)] min-h-14 min-w-0 resize-y py-1.5 text-sm [field-sizing:content] supports-[field-sizing:content]:resize-none"
+          className="block max-h-[min(35vh,256px)] min-h-14 min-w-0 resize-y py-1.5 [field-sizing:content] supports-[field-sizing:content]:resize-none"
         />
         {action}
       </div>

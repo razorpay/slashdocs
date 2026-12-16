@@ -36,6 +36,13 @@ function Field({
   );
 }
 
+it("keeps the shared text size when the comment field is focused", async () => {
+  render(<Field onChange={() => {}} />);
+  const field = screen.getByRole("combobox");
+  await userEvent.click(field);
+  expect(field).toHaveClass("text-base");
+});
+
 const people = (...names: string[]) =>
   ({
     items: names.map((name, i) => ({ type: "user", id: `u${i}`, name })),
