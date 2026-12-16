@@ -480,6 +480,8 @@ test("existing user and service-account sharing remains available", async ({
 
   const shareSheet = page.getByRole("dialog", { name: "Share document" });
   const input = shareSheet.getByRole("combobox", { name: "Person or bot" });
+  await input.focus();
+  await expect(input).toHaveCSS("font-size", "16px");
   await input.fill("alice");
   await shareSheet.getByRole("option", { name: /Alice/ }).click();
   await shareSheet.getByRole("button", { name: "Share", exact: true }).click();

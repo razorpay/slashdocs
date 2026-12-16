@@ -575,7 +575,7 @@ function RejectForm({
             hasComments ? "Reason (optional)" : "Why are you rejecting this?"
           }
           aria-label="Reason"
-          className="min-h-[72px] text-xs"
+          className="min-h-[72px]"
         />
         <DraftNotice
           draft={reason}
