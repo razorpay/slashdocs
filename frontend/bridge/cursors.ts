@@ -1,6 +1,6 @@
+import { createAgentLayer } from "./agent-cursors.ts";
+import { ARROW_PATH } from "./agent-icons.ts";
 import type { CursorPlace, CursorPoint, CursorSpot } from "../src/api.ts";
-import { resolveAnchor } from "./anchoring/index.ts";
-import { renderedTextOf } from "./anchoring/rendered-text.ts";
 import {
   blockOf,
   isEditableTarget,
@@ -80,7 +80,7 @@ const RESIZE_SETTLE = 150;
 const EDIT_IDLE = 30_000;
 // Where a cursor's label sits from its pointer's tip.
 const LABEL_X = 12;
-const LABEL_Y = 16;
+const LABEL_Y = 17;
 
 // The zoom that a spot records is clamped to this, like the server does.
 const MAX_ZOOM = 100;
@@ -566,11 +566,12 @@ function played(track: Track): boolean {
 }
 
 type Cursor = {
+  owner?: string;
+  movedAt?: number;
   track: Track;
   el: HTMLElement;
   label: HTMLElement;
   arrow: SVGPathElement;
-  jump?: HTMLButtonElement;
   shown: boolean;
   // The shown position, in document coordinates so that scrolling moves the
   // cursor with the content at once.
@@ -587,6 +588,7 @@ type Cursor = {
 };
 
 export type RemoteCursor = {
+  owner?: string;
   session: string;
   name: string;
   color: string;
@@ -594,37 +596,6 @@ export type RemoteCursor = {
   // own tells that the cursor is this reader's, in another tab.
   own?: boolean;
 };
-
-export type AgentCursor = {
-  session: string;
-  name: string;
-  color: string;
-  state: "looking" | "editing" | "edited" | "done";
-  element_id?: string;
-  text?: string;
-  message?: string;
-  seq: number;
-  version_id: string;
-};
-
-type AgentTarget = { el: Element; range?: Range };
-
-function agentTarget(
-  d: Document,
-  { element_id, text }: AgentCursor,
-): AgentTarget | null {
-  if (element_id) {
-    const matches = d.querySelectorAll(`#${CSS.escape(element_id)}`);
-    return matches.length === 1 ? { el: matches[0] } : null;
-  }
-  if (!text) return null;
-  const rendered = renderedTextOf(d.body);
-  const first = rendered.text.indexOf(text);
-  if (first < 0 || first !== rendered.text.lastIndexOf(text)) return null;
-  const range = resolveAnchor(d.body, { quote: text }, () => rendered);
-  const el = range?.startContainer.parentElement;
-  return range && el ? { el, range } : null;
-}
 
 // An edit mark shows where another viewer edits, in their color. c is the
 // offset of their caret in the text of the block, and a that of the other
@@ -666,9 +637,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // frame covers no text of the document.
 // --c is the followed viewer's color, or this viewer's own for the chat.
 const BRIDGE_CSS = `
-.slashdocs-agent-jumps{position:fixed;z-index:2147483647;right:8px;display:flex;gap:6px;max-width:calc(100vw - 16px);overflow-x:auto;pointer-events:none}
-.slashdocs-agent-jumps button{pointer-events:auto;cursor:pointer;flex:none;color:white;border:none;padding:8px 12px;border-radius:12px;max-width:min(260px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 13px/18px system-ui,-apple-system,sans-serif}
-.slashdocs-agent-jumps button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px currentColor;outline-offset:-4px}
 .slashdocs-follow{position:fixed;inset:0;z-index:2147483646;pointer-events:none;border:2px solid var(--c);opacity:0;visibility:hidden;transition:opacity 100ms ease-out,visibility 0s linear 100ms}
 .slashdocs-follow[data-on]{opacity:1;visibility:visible;transition:opacity 150ms cubic-bezier(.23,1,.32,1),visibility 0s}
 .slashdocs-edit{position:absolute;left:0;top:0;opacity:0;transition:opacity 120ms ease-out}
@@ -704,14 +672,7 @@ export function createCursorLayer(
   const cursors = new Map<string, Cursor>();
   const edits = new Map<string, EditMark>();
   const elements = new WeakMap<CursorPlace, Element | undefined>();
-  const targets = new WeakMap<CursorPlace, AgentTarget>();
-  const [above, below] = ["top", "bottom"].map((side) => {
-    const edge = document.createElement("div");
-    edge.className = "slashdocs-agent-jumps";
-    edge.style.setProperty(side, "8px");
-    document.body.appendChild(edge);
-    return edge;
-  });
+  const agents = createAgentLayer(doc, refresh, () => unfollow(true));
   let frame = 0;
   let lastFrame = 0;
   // Until this time, cursors redraw on every frame.
@@ -739,18 +700,6 @@ export function createCursorLayer(
   function locate(point: CursorPlace): { x: number; y: number } | null {
     const d = doc();
     if (!d) return null;
-    const target = targets.get(point);
-    if (target) {
-      const { el, range } = target;
-      if (
-        !d.body?.contains(el) ||
-        el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
-      )
-        return null;
-      const box = (range ?? el).getClientRects()[0];
-      if (!box?.width || !box.height) return null;
-      return { x: box.left - 5, y: box.top - 3 };
-    }
     let el = elements.get(point);
     if (!el?.isConnected) elements.set(point, (el = elementAtPath(d, point.path)));
     if (!el) return null;
@@ -763,19 +712,19 @@ export function createCursorLayer(
     el.style.cssText =
       "position:absolute;left:0;top:0;opacity:0;transition:opacity 150ms ease-out;will-change:transform,opacity";
     const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("width", "18");
-    svg.setAttribute("height", "18");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
     svg.setAttribute("viewBox", "0 0 18 18");
     svg.style.cssText =
-      "position:absolute;left:-2.5px;top:-1.5px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))";
+      "position:absolute;left:-2px;top:-2px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.22))";
     const arrow = document.createElementNS(SVG_NS, "path");
-    arrow.setAttribute("d", "M2.5 1.5 15.5 8.8 9.3 10.2 6.5 16.2Z");
+    arrow.setAttribute("d", ARROW_PATH);
     arrow.setAttribute("stroke", "#fff");
     arrow.setAttribute("stroke-width", "1.5");
     arrow.setAttribute("stroke-linejoin", "round");
     svg.appendChild(arrow);
     const label = document.createElement("span");
-    label.style.cssText = `position:absolute;left:${LABEL_X}px;top:${LABEL_Y}px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;border-radius:3px 9px 9px 9px;color:#fff;font:500 12px/16px system-ui,-apple-system,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.2);transform-origin:0 0`;
+    label.style.cssText = `position:absolute;left:${LABEL_X}px;top:${LABEL_Y}px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;border-radius:4px 10px 10px 10px;color:#fff;font:500 12px/14px Inter,-apple-system,system-ui,sans-serif;box-shadow:0 1px 2px #0000001f,0 4px 12px #00000014,inset 0 -1px 1px #0000001a;transform-origin:0 0`;
     el.append(svg, label);
     layer.appendChild(el);
     const cursor = {
@@ -930,41 +879,6 @@ export function createCursorLayer(
     cursor.el.style.opacity = shown ? "1" : "0";
   }
 
-  function placeAgent(
-    cursor: Cursor,
-    jump: HTMLButtonElement,
-    target: AgentTarget,
-    x: number,
-    y: number,
-  ) {
-    const { el, range } = target;
-    const lines = Array.from((range ?? el).getClientRects());
-    const box = lines[0];
-    if (!box) return false;
-    const edge = box.bottom < 0 ? above : box.top > window.innerHeight ? below : null;
-    if (edge) {
-      if (jump.parentElement !== edge) {
-        jump.textContent =
-          (edge === above ? "↑ " : "↓ ") + jump.getAttribute("aria-label");
-        edge.appendChild(jump);
-      }
-      cursor.flip = "";
-      return false;
-    }
-    jump.remove();
-    const fit = `${window.innerWidth}x${window.innerHeight}:${box.width}x${box.height}:${x},${y}`;
-    if (cursor.flip !== fit) {
-      cursor.flip = fit;
-      const { label, labelSize } = cursor;
-      placeClear(el.ownerDocument, label, lines, [
-        [x + LABEL_X, box.top - labelSize.h - EDGE],
-        [x + LABEL_X, box.bottom + EDGE],
-      ]);
-      label.style.translate = `${-x}px ${-y}px`;
-    }
-    return true;
-  }
-
   function tick(now: number) {
     frame = 0;
     const view = doc()?.defaultView;
@@ -973,6 +887,14 @@ export function createCursorLayer(
     const smooth = lastFrame ? 1 - Math.exp(-(now - lastFrame) / SMOOTHING) : 1;
     lastFrame = now;
     let moving = false;
+    const activePeople = new Set<string>();
+    if (agents.size()) {
+      for (const cursor of cursors.values()) {
+        if (cursor.owner && cursor.movedAt && now - cursor.movedAt < 2500)
+          activePeople.add(cursor.owner);
+      }
+      moving = agents.tick(now, activePeople);
+    }
     for (const [session, cursor] of cursors) {
       const at = playback(cursor.track, now);
       const from = at && locate(at.from);
@@ -981,7 +903,6 @@ export function createCursorLayer(
         show(cursor, false);
         if (!played(cursor.track)) moving = true;
         else {
-          cursor.jump?.remove();
           cursors.delete(session);
           setTimeout(() => cursor.el.remove(), 200);
         }
@@ -1003,20 +924,19 @@ export function createCursorLayer(
       cursor.x += (x - cursor.x) * step;
       cursor.y += (y - cursor.y) * step;
       cursor.el.style.transform = `translate3d(${cursor.x - scrollX}px,${cursor.y - scrollY}px,0)`;
-      const target = targets.get(at.to);
-      if (target && cursor.jump) {
-        show(cursor, placeAgent(cursor, cursor.jump, target, to.x, to.y));
-      } else {
-        const { w, h } = cursor.labelSize;
-        const flipX = cursor.x - scrollX + LABEL_X + w > window.innerWidth - EDGE;
-        const flipY = cursor.y - scrollY + LABEL_Y + h > window.innerHeight - EDGE;
-        const flip = `${flipX ? "x" : ""}${flipY ? "y" : ""}${w}x${h}`;
-        if (cursor.flip !== flip) {
-          cursor.flip = flip;
-          cursor.label.style.translate = `${flipX ? -w - LABEL_X - 4 : 0}px ${flipY ? -h - LABEL_Y - 4 : 0}px`;
-        }
-        show(cursor, true);
+      // Near the right or bottom edge the label goes to the pointer's other
+      // side, so a message is never cut off.
+      const { w, h } = cursor.labelSize;
+      const flipX = cursor.x - scrollX + LABEL_X + w > window.innerWidth - EDGE;
+      const flipY = cursor.y - scrollY + LABEL_Y + h > window.innerHeight - EDGE;
+      // The key holds the size too: a label that grows into a message bubble
+      // on a flipped side moves further.
+      const flip = `${flipX ? "x" : ""}${flipY ? "y" : ""}${w}x${h}`;
+      if (cursor.flip !== flip) {
+        cursor.flip = flip;
+        cursor.label.style.translate = `${flipX ? -w - LABEL_X - 4 : 0}px ${flipY ? -h - LABEL_Y - 4 : 0}px`;
       }
+      show(cursor, !cursor.owner || !agents.showing(cursor.owner));
       moving ||=
         !played(cursor.track) ||
         Math.abs(x - cursor.x) > 0.1 ||
@@ -1033,50 +953,20 @@ export function createCursorLayer(
     frame ||= requestAnimationFrame(tick);
   }
 
-  function agent(event: AgentCursor, element?: Element) {
-    const { session, name, color, state, message } = event;
-    const d = doc();
-    cursors.get(session)?.jump?.remove();
-    const target =
-      state !== "done" &&
-      d?.body &&
-      (element ? { el: element } : agentTarget(d, event));
-    if (!target) {
-      cursors.get(session)?.el.remove();
-      cursors.delete(session);
-      return;
-    }
-    const action =
-      state === "editing" ? "Editing" : state === "edited" ? "Edited" : "Looking";
-    const label = `${name} · ${action}${message ? "\n" + message : ""}`;
-    const point = { t: performance.now(), path: "", x: 0, y: 0, m: label };
-    targets.set(point, target);
-    const cursor = receive({ session, name, color, points: [point] });
-    cursor.flip = "";
-    const jump = document.createElement("button");
-    jump.type = "button";
-    jump.style.background = color;
-    jump.setAttribute("aria-label", `Jump to ${name}`);
-    jump.onclick = () => {
-      unfollow(true);
-      target.el.scrollIntoView({ block: "center", behavior: scrollBehavior(d) });
-    };
-    cursor.jump = jump;
-  }
-
   function receive(remote: RemoteCursor) {
     const { session, name, color, points } = remote;
     const last = points.at(-1);
     if (!last?.e) unmarkEdit(session);
     else markEdit(remote, last.e, last.c, last.a);
     const cursor = cursors.get(session) ?? create(session);
+    cursor.owner = remote.owner;
+    cursor.movedAt = last?.hidden ? undefined : performance.now();
     // A cursor chat message shows in the label, in the viewer's color.
     const message = points.at(-1)?.m ?? "";
-    const text = message || name;
     // The label grows into a bubble when a message starts and back when it
     // ends; a quick settle from slightly smaller hides the jump in size.
     // Keystrokes within a message change the text only.
-    const chatting = cursor.label.style.whiteSpace !== "nowrap";
+    const chatting = cursor.label.style.whiteSpace === "normal";
     if (!!message !== chatting && cursor.label.textContent && !reducedMotion(doc()))
       cursor.label.animate(
         [
@@ -1085,18 +975,30 @@ export function createCursorLayer(
         ],
         { duration: 160, easing: "cubic-bezier(.23,1,.32,1)" },
       );
-    if (cursor.label.textContent !== text) cursor.label.textContent = text;
-    cursor.label.style.whiteSpace = !message
-      ? "nowrap"
-      : last && targets.has(last)
-        ? "pre-line"
-        : "normal";
+    if (message) {
+      const who =
+        cursor.label.querySelector("small") ?? document.createElement("small");
+      const chat = who.nextElementSibling ?? document.createElement("span");
+      if (!who.parentNode) {
+        who.style.cssText =
+          "display:block;font:500 11px/14px Inter,system-ui,sans-serif;opacity:.8;margin-bottom:3px";
+        cursor.label.replaceChildren(who, chat);
+      }
+      if (who.textContent !== name) who.textContent = name;
+      if (chat.textContent !== message) chat.textContent = message;
+    } else if (cursor.label.firstElementChild || cursor.label.textContent !== name)
+      cursor.label.textContent = name;
+    cursor.label.style.whiteSpace = message ? "normal" : "nowrap";
     // A long word wraps instead of running under the edge.
     cursor.label.style.overflowWrap = message ? "anywhere" : "";
-    cursor.label.style.maxWidth = message ? "min(260px, 100vw - 36px)" : "200px";
+    cursor.label.style.maxWidth = message ? "min(240px, 100vw - 36px)" : "260px";
     cursor.label.style.width = message ? "max-content" : "";
     cursor.label.style.fontSize = message ? "13px" : "12px";
-    cursor.label.style.padding = message ? "5px 10px" : "2px 7px";
+    cursor.label.style.padding = message ? "6px 10px 7px" : "4px 8px 4px 7px";
+    cursor.label.style.lineHeight = message ? "17px" : "14px";
+    cursor.label.style.borderRadius = message
+      ? "4px 14px 14px 14px"
+      : "4px 10px 10px 10px";
     cursor.label.style.background = color;
     cursor.arrow.setAttribute("fill", color);
     cursor.labelSize = { w: cursor.label.offsetWidth, h: cursor.label.offsetHeight };
@@ -1110,7 +1012,6 @@ export function createCursorLayer(
       if (view) scheduleFollow();
     }
     refresh();
-    return cursor;
   }
 
   // viewOf gives the newest view of a session, also after its cursor went
@@ -1120,12 +1021,10 @@ export function createCursorLayer(
   }
 
   function clear() {
+    agents.clear();
     views.clear();
     edits.forEach((_, session) => unmarkEdit(session));
-    for (const cursor of cursors.values()) {
-      cursor.jump?.remove();
-      cursor.el.remove();
-    }
+    for (const cursor of cursors.values()) cursor.el.remove();
     cursors.clear();
   }
 
@@ -1288,5 +1187,14 @@ export function createCursorLayer(
     }, RESIZE_SETTLE);
   }
 
-  return { receive, agent, clear, follow, unfollow, watchInput, refresh, refollow };
+  return {
+    receive,
+    agent: agents.receive,
+    clear,
+    follow,
+    unfollow,
+    watchInput,
+    refresh,
+    refollow,
+  };
 }

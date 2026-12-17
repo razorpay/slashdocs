@@ -3556,6 +3556,15 @@ const docTemplate = `{
                 "state"
             ],
             "properties": {
+                "agent": {
+                    "type": "string",
+                    "enum": [
+                        "codex",
+                        "claude",
+                        "cursor",
+                        "grok"
+                    ]
+                },
                 "element_id": {
                     "type": "string",
                     "maxLength": 256
@@ -4181,6 +4190,15 @@ const docTemplate = `{
         "server.editDocumentRequest": {
             "type": "object",
             "properties": {
+                "agent": {
+                    "type": "string",
+                    "enum": [
+                        "codex",
+                        "claude",
+                        "cursor",
+                        "grok"
+                    ]
+                },
                 "agent_cursor": {
                     "type": "boolean"
                 },
@@ -4196,6 +4214,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/textedit.Edit"
                     }
+                },
+                "session": {
+                    "type": "string"
                 }
             }
         },

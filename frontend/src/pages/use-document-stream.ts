@@ -15,7 +15,8 @@ import { queryKeys } from "@/lib/queryKeys";
 import type { Replacement } from "@/lib/source-edits";
 import { createCursorBatch } from "@/lib/live-cursors";
 import { principalColor, principalLabel, samePrincipal } from "@/lib/principals";
-import type { AgentCursor, RemoteCursor } from "../../bridge/cursors";
+import type { AgentCursor } from "../../bridge/agent-cursors";
+import type { RemoteCursor } from "../../bridge/cursors";
 import { randomId } from "@/lib/uuid";
 import { noticeBuild } from "@/lib/build";
 import { useInvalidateApprovals } from "./use-invalidate-approvals";
@@ -250,10 +251,8 @@ export function useDocumentStream({
         emitCursor({
           ...data,
           session: `agent:${actor.type}:${actor.id}:${data.session ?? ""}`,
-          name:
-            actor.type === "service_account"
-              ? principalLabel(actor)
-              : `${principalLabel(actor)}’s agent`,
+          name: principalLabel(actor),
+          owner: actor.id,
           color: principalColor(actor),
         });
       },
@@ -267,6 +266,7 @@ export function useDocumentStream({
         const cursor = {
           session: data.session,
           name: principalLabel(viewer),
+          owner: viewer.id,
           color: principalColor(viewer),
           own,
           points: own

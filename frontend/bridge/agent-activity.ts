@@ -1,4 +1,4 @@
-import type { AgentCursor } from "./cursors.ts";
+import type { AgentCursor } from "./agent-cursors.ts";
 import { blockOf } from "./dom.ts";
 
 const ACTIVE_MS = 30_000;

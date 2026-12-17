@@ -362,6 +362,13 @@ definitions:
     type: object
   server.agentCursorRequest:
     properties:
+      agent:
+        enum:
+        - codex
+        - claude
+        - cursor
+        - grok
+        type: string
       element_id:
         maxLength: 256
         type: string
@@ -796,6 +803,13 @@ definitions:
     type: object
   server.editDocumentRequest:
     properties:
+      agent:
+        enum:
+        - codex
+        - claude
+        - cursor
+        - grok
+        type: string
       agent_cursor:
         type: boolean
       allow_secrets:
@@ -809,6 +823,8 @@ definitions:
         items:
           $ref: '#/definitions/textedit.Edit'
         type: array
+      session:
+        type: string
     type: object
   server.editDocumentResponse:
     properties:

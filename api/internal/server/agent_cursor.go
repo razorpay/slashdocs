@@ -16,17 +16,34 @@ import (
 
 const maxAgentTarget = 256
 
+type agentIdentity struct {
+	Agent   string `json:"agent,omitempty" enums:"codex,claude,cursor,grok"`
+	Session string `json:"session,omitempty"`
+}
+
 type agentCursorRequest struct {
+	agentIdentity
 	State     string `json:"state" binding:"required" enums:"looking,editing,done"`
-	Session   string `json:"session,omitempty"`
 	ElementID string `json:"element_id,omitempty" maxLength:"256"`
 	Text      string `json:"text,omitempty" maxLength:"256"`
 	Message   string `json:"message,omitempty" maxLength:"100"`
 }
 
-func (in agentCursorRequest) validate() error {
+func (in agentIdentity) validate() error {
+	switch in.Agent {
+	case "", "codex", "claude", "cursor", "grok":
+	default:
+		return errors.New("agent must be codex, claude, cursor or grok")
+	}
 	if in.Session != "" && !presenceSessionPattern.MatchString(in.Session) {
 		return errors.New("session must be 8 to 64 letters, digits, underscores or hyphens")
+	}
+	return nil
+}
+
+func (in agentCursorRequest) validate() error {
+	if err := in.agentIdentity.validate(); err != nil {
+		return err
 	}
 	if !plainText(in.Message, maxCursorMessage) {
 		return errors.New("message must be plain text of at most 100 characters")

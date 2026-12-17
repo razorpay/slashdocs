@@ -380,14 +380,23 @@ test("agent cursors follow the rendered document without creating comments", asy
   await page.goto(`/app/d/${id}`);
   await connected;
   await expect(renderedDocument(page).locator("#policy")).toBeVisible();
-  const label = bridge(page).getByText(/’s agent · /);
+  const label = bridge(page).getByRole("status");
   expect(
     (
-      await send({ state: "editing", element_id: "policy", message: "Checking delay" })
+      await send({
+        state: "editing",
+        agent: "codex",
+        element_id: "policy",
+        message: "Checking delay",
+      })
     ).status(),
   ).toBe(204);
-  await expect(label).toHaveText(/Editing\s+Checking delay/);
+  await expect(
+    bridge(page).getByRole("button", { name: /Codex.*admin/i }),
+  ).toBeVisible();
+  await expect(label).toHaveText("Checking delay");
   await expect(label.locator("..")).toHaveCSS("opacity", "1");
+  await expect(bridge(page).locator("canvas")).toBeVisible();
   await send({ state: "looking", text: "Receipt" });
   await expect(label).toHaveCount(0);
   await send({ state: "looking", text: "10 seconds" });
@@ -395,6 +404,9 @@ test("agent cursors follow the rendered document without creating comments", asy
   await send({ state: "done" });
   await expect(label).toHaveCount(0);
   expect((await send({ state: "edited" })).status()).toBe(400);
+  expect(
+    (await send({ state: "editing", element_id: "policy", agent: "invalid" })).status(),
+  ).toBe(400);
   expect(
     (
       await send(

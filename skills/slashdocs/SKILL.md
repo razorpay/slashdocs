@@ -99,9 +99,12 @@ on with `slashdocs docs point <id> --state editing --element-id retries`
 target and optional `--message`. Keep private material out of both.
 
 Send `--state done` without a target to clear the cursor. It also disappears
-after 30 seconds. Use a distinct `--session` per concurrent agent. For a
-short pointer on a saved edit, use `docs edit --agent-cursor`. MCP
-`edit_document` does this automatically. Use comments for lasting feedback.
+after 30 seconds. Pass your tool as `--agent` (MCP `agent`) if you are `codex`,
+`claude`, `cursor` or `grok`. Use the same agent and `--session` (MCP
+`session`) for points and edits, and distinct sessions for concurrent agents.
+For a short pointer on a saved edit, use `docs edit --agent-cursor` or
+`docs edit --agent codex`. MCP `edit_document` does this automatically.
+Use comments for lasting feedback.
 
 ### Comments
 
