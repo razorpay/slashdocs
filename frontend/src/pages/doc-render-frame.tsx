@@ -317,9 +317,10 @@ export function RenderFrame({
   const showsAt = useCallback<typeof frameShows>(
     (seq, version) => {
       shownSeq.current = seq;
+      postToFrame({ type: "slashdocs:cursor-revision", seq, version });
       frameShows(seq, version);
     },
-    [frameShows],
+    [frameShows, postToFrame],
   );
   const anchorOf = useCallback(
     (id: string) =>

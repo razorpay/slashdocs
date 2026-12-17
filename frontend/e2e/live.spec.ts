@@ -356,3 +356,64 @@ test("the doc bar names the followed viewer, and stops following from the keyboa
   await expect(frame).not.toHaveAttribute("data-on");
   await reviewer.context().close();
 });
+
+test("agent cursors follow the rendered document without creating comments", async ({
+  page,
+  slashdocs,
+}) => {
+  const title = uniqueName("Agent review");
+  const { id } = await slashdocs.createDocument(
+    title,
+    `<!doctype html><title>${title}</title><h1 id="policy">Retry policy</h1>
+    <p>Wait 10 seconds before trying again.</p><p>Receipt</p><p>Receipt</p>
+    <h2 id="refunds" style="margin-top:200vh">Refunds</h2>`,
+  );
+  const api = `/v1/documents/${id}`;
+  const send = (data: object, route = "agent-cursor") =>
+    page.request.post(`${api}/${route}`, { headers: { Origin: APP_ORIGIN }, data });
+  const connected = page
+    .waitForEvent(
+      "websocket",
+      (socket) => new URL(socket.url()).pathname === `${api}/live`,
+    )
+    .then((socket) => socket.waitForEvent("framereceived"));
+  await page.goto(`/app/d/${id}`);
+  await connected;
+  await expect(renderedDocument(page).locator("#policy")).toBeVisible();
+  const label = bridge(page).getByText(/’s agent · /);
+  expect(
+    (
+      await send({ state: "editing", element_id: "policy", message: "Checking delay" })
+    ).status(),
+  ).toBe(204);
+  await expect(label).toHaveText(/Editing\s+Checking delay/);
+  await expect(label.locator("..")).toHaveCSS("opacity", "1");
+  await send({ state: "looking", text: "Receipt" });
+  await expect(label).toHaveCount(0);
+  await send({ state: "looking", text: "10 seconds" });
+  await expect(label).toHaveText(/Looking/);
+  await send({ state: "done" });
+  await expect(label).toHaveCount(0);
+  expect((await send({ state: "edited" })).status()).toBe(400);
+  expect(
+    (
+      await send(
+        {
+          agent_cursor: true,
+          edits: [{ old_string: "10 seconds", new_string: "30 seconds" }],
+        },
+        "edits",
+      )
+    ).status(),
+  ).toBe(201);
+  await expect(renderedDocument(page).getByText(/Wait 30 seconds/)).toBeVisible();
+  await expect(label).toHaveText(/Edited/);
+  await expect(label).toHaveCount(0, { timeout: 10_000 });
+  await send({ state: "looking", element_id: "refunds" });
+  const jump = bridge(page).getByRole("button", { name: /Jump to .*’s agent/ });
+  await jump.click();
+  await expect(renderedDocument(page).locator("#refunds")).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  const comments = await page.request.get(`${api}/comments`);
+  expect((await comments.json()).items).toEqual([]);
+});

@@ -15,7 +15,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import type { Replacement } from "@/lib/source-edits";
 import { createCursorBatch } from "@/lib/live-cursors";
 import { principalColor, principalLabel, samePrincipal } from "@/lib/principals";
-import type { RemoteCursor } from "../../bridge/cursors";
+import type { AgentCursor, RemoteCursor } from "../../bridge/cursors";
 import { randomId } from "@/lib/uuid";
 import { noticeBuild } from "@/lib/build";
 import { useInvalidateApprovals } from "./use-invalidate-approvals";
@@ -48,7 +48,7 @@ export type Viewer = {
 };
 
 export type DocumentKVListener = (event: DocumentKVEvent) => void;
-export type CursorListener = (cursor: RemoteCursor) => void;
+export type CursorListener = (cursor: RemoteCursor | AgentCursor) => void;
 
 type DocumentEventHandlers = Partial<
   Record<NonNullable<DocumentKVEvent["kind"]>, DocumentKVListener>
@@ -184,7 +184,7 @@ export function useDocumentStream({
       on === cursorOn.current ? cursor : hiddenCursor(cursor),
     [],
   );
-  const emitCursor = useCallback((cursor: RemoteCursor) => {
+  const emitCursor = useCallback((cursor: RemoteCursor | AgentCursor) => {
     cursorListeners.current.forEach((listener) => listener(cursor));
   }, []);
 
@@ -241,6 +241,20 @@ export function useDocumentStream({
               seenAt: Date.now(),
             });
           return next;
+        });
+      },
+      agent: (event) => {
+        const actor = event.updated_by;
+        if (!actor || !event.data) return;
+        const data = event.data as AgentCursor;
+        emitCursor({
+          ...data,
+          session: `agent:${actor.type}:${actor.id}:${data.session ?? ""}`,
+          name:
+            actor.type === "service_account"
+              ? principalLabel(actor)
+              : `${principalLabel(actor)}’s agent`,
+          color: principalColor(actor),
         });
       },
       cursor: (event) => {

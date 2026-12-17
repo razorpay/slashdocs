@@ -338,7 +338,7 @@ export type DocumentKVEvent = {
   // Stream events other than KV changes set kind. Presence and cursor events
   // carry data, and a document event carries data: the newest seq and its
   // version, and the operation that made it when that is small.
-  kind?: "kv" | "document" | "comments" | "approvals" | "presence" | "cursor";
+  kind?: "kv" | "document" | "comments" | "approvals" | "presence" | "cursor" | "agent";
   data?: unknown;
 };
 // A viewer's place in a document, published on the document event stream.

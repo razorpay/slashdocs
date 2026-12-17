@@ -13,6 +13,7 @@ import {
   refreshSVGRects,
   reveal,
 } from "./highlight.ts";
+import { createAgentActivity } from "./agent-activity.ts";
 import { createCursorChat, createCursorLayer, trackPointer } from "./cursors.ts";
 import { createPinLayer, parsePins, type PinRect } from "./pins.ts";
 import {
@@ -150,6 +151,7 @@ type Theme = "dark" | "light";
   const cursors = createCursorLayer(doc, () =>
     parent.postMessage({ type: "slashdocs:unfollowed" }, targetOrigin()),
   );
+  const agents = createAgentActivity(cursors.agent);
   const pins = createPinLayer({
     doc,
     post: (message) => parent.postMessage(message, targetOrigin()),
@@ -678,6 +680,8 @@ type Theme = "dark" | "light";
       result.ok = false;
     // The scroll goes back after the document is as it was.
     if (result.withdrawn) view?.restore();
+    if (result.ok && !result.withdrawn)
+      agents.patched(data.flash && !strings.length ? ranges : []);
     if (d && data.flash === true)
       flashRects(
         d,
@@ -2973,9 +2977,13 @@ type Theme = "dark" | "light";
       );
     } else if (e.data.type === "slashdocs:kv-event") {
       emitKVChange(e.data.detail || {});
+    } else if (e.data.type === "slashdocs:cursor-revision") {
+      agents.revision(e.data.seq, e.data.version);
     } else if (e.data.type === "slashdocs:cursor") {
-      cursors.receive(e.data.cursor);
+      if ("state" in e.data.cursor) agents.receive(e.data.cursor);
+      else cursors.receive(e.data.cursor);
     } else if (e.data.type === "slashdocs:clear-cursors") {
+      agents.clear();
       cursors.clear();
     } else if (e.data.type === "slashdocs:follow-cursor") {
       cursors.follow(String(e.data.session || ""), e.data.continuous === true);
