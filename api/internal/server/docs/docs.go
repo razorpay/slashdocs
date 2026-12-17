@@ -736,6 +736,79 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/documents/{id}/agent-cursor": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "description": "Requires editor access. Use looking or editing with either an HTML element_id or unique visible text. Send done without a target to clear the cursor. Reuse session across calls for the same agent. The server relays the cursor to current readers without storing it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "documents"
+                ],
+                "summary": "Show an agent cursor on the live document",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Document ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Agent cursor",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentCursorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/documents/{id}/approvals": {
             "get": {
                 "security": [
@@ -3477,6 +3550,37 @@ const docTemplate = `{
                 }
             }
         },
+        "server.agentCursorRequest": {
+            "type": "object",
+            "required": [
+                "state"
+            ],
+            "properties": {
+                "element_id": {
+                    "type": "string",
+                    "maxLength": 256
+                },
+                "message": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "session": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "looking",
+                        "editing",
+                        "done"
+                    ]
+                },
+                "text": {
+                    "type": "string",
+                    "maxLength": 256
+                }
+            }
+        },
         "server.ambiguousPathResponse": {
             "type": "object",
             "properties": {
@@ -4077,6 +4181,9 @@ const docTemplate = `{
         "server.editDocumentRequest": {
             "type": "object",
             "properties": {
+                "agent_cursor": {
+                    "type": "boolean"
+                },
                 "allow_secrets": {
                     "description": "AllowSecrets keeps the secrets that the edits add, such as API keys.\nWithout it, edits that add secrets get 422 secrets_detected.",
                     "type": "boolean"

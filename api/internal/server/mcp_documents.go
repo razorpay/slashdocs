@@ -51,6 +51,7 @@ func registerMCPDocumentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	registerMCPDocumentLabelTools(server, api)
 	registerMCPVersionTools(server, api)
 	registerMCPEditTool(server, api)
+	registerMCPAgentCursorTool(server, api)
 	registerMCPCommentTools(server, api)
 	registerMCPPointCommentTool(server, api)
 	registerMCPCommentMutationTools(server, api)
@@ -351,11 +352,29 @@ func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if invalid != nil {
 			return invalid, nil
 		}
-		payload := map[string]any{"edits": edits, allowSecretsField: request.GetBool("force", false)}
+		payload := map[string]any{"edits": edits, "agent_cursor": true, allowSecretsField: request.GetBool("force", false)}
 		if summary := request.GetString("change_summary", ""); summary != "" {
 			payload["change_summary"] = summary
 		}
 		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/edits", payload, mcpParams("id", doc), api.handlers.editDocument)
+	})
+}
+
+func registerMCPAgentCursorTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
+	server.AddTool(mcp.NewTool("point_document", mutationOptions(false, false,
+		mcp.WithDescription("Show readers where your agent is working on the live document. Requires editor access. For looking or editing, pass either element_id or unique visible text. Use done without a target to clear the cursor. Readers can see the target and message. Never send secrets."),
+		mcpDocumentID(),
+		mcp.WithString("state", mcp.Required(), mcp.Enum("looking", "editing", "done")),
+		mcp.WithString("element_id", mcp.Description("The HTML id without a leading #."), mcp.MaxLength(maxAgentTarget)),
+		mcp.WithString("text", mcp.Description("A unique phrase in the rendered document."), mcp.MaxLength(maxAgentTarget)),
+		mcp.WithString("message", mcp.Description("A short status for readers."), mcp.MaxLength(maxCursorMessage)),
+		mcp.WithString("session", mcp.Description("Reuse this ID for updates and done when running multiple agents."), mcp.Pattern(presenceSessionPattern.String())),
+	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		doc, invalid := mcpRequired(request, "document_id")
+		if invalid != nil {
+			return invalid, nil
+		}
+		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/agent-cursor", request.GetArguments(), mcpParams("id", doc), api.handlers.postAgentCursor)
 	})
 }
 

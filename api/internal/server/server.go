@@ -90,6 +90,7 @@ type dependencies struct {
 	featured             []FeaturedSection
 	readinessChecks      []readinessCheck
 	documentKVEvents     kvevents.Subscriber
+	agentCursorLimit     *activityLimit
 	// streams ends when the server stops, and the event streams of
 	// documents with it.
 	streams              context.Context
@@ -194,6 +195,7 @@ func New(cfg Config, opts ...Option) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	deps := dependencies{
 		anchorFollows:        &followers{pending: map[string]bool{}},
+		agentCursorLimit:     newActivityLimit(60),
 		placements:           &placementDocs{docs: map[string]*placementDoc{}},
 		authenticator:        denyAllAuthenticator{},
 		stateStore:           auth.NewStateStore(),
@@ -441,6 +443,7 @@ func (s *Server) routes(deps dependencies) {
 	authed.PUT("/documents/:id/notifications", activityLimit, h.setDocumentNotificationPreferences)
 	authed.POST("/documents/:id/presence", presenceLimit.handle, h.postDocumentPresence)
 	authed.POST("/documents/:id/cursor", cursorLimit.handle, h.postDocumentCursor)
+	authed.POST("/documents/:id/agent-cursor", h.postAgentCursor)
 	authed.PATCH("/documents/:id/kv", h.patchDocumentKV)
 	authed.POST("/documents/:id/comments/:comment_id/replies", h.createCommentReply)
 	authed.PATCH("/documents/:id/comments/:comment_id", commentLimit, h.patchComment)
