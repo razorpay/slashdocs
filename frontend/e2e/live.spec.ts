@@ -110,6 +110,48 @@ test("chats at the cursor, and follows a viewer until the reader scrolls", async
   await reviewer.context().close();
 });
 
+test("cursor chat can become a pinned draft without publishing its edits", async ({
+  page,
+  browser,
+  slashdocs,
+}) => {
+  const title = uniqueName("Chat to comment");
+  const { id } = await slashdocs.createDocument(title, documentHTML(title));
+  await slashdocs.shareWithAnyone(id, "commenter");
+  const path = `/app/d/${id}`;
+  await page.goto(path);
+  const reviewer = await reviewerOn(browser, path);
+  await expect(page.getByRole("button", { name: /^reviewer/ })).toBeVisible();
+  const peer = bridge(page);
+  const frame = bridge(reviewer);
+  const input = frame.getByRole("textbox", { name: "Cursor chat message" });
+  await reviewer.getByRole("button", { name: "Comments", exact: true }).click();
+  await reviewer.getByRole("button", { name: "Cursor chat", exact: true }).click();
+  await expect(input).toBeFocused();
+  await input.fill("Check this");
+  await expect(peer.getByText("Check this", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "Comment", exact: true }).click();
+  const heading = renderedDocument(reviewer).locator("#s0 h2");
+  await heading.hover();
+  const preview = peer.locator(".sd-comment-preview");
+  await expect(preview).toBeVisible();
+  await expect(peer.getByText("Check this", { exact: true })).toHaveCount(0);
+  await heading.click();
+  const draft = reviewer.getByPlaceholder("Add a comment…");
+  await expect(draft).toHaveValue("Check this");
+  await expect(preview).toHaveAttribute("data-label", /reviewer is commenting/i);
+  await draft.fill("Please check this heading");
+  const comments = await page.request.get(`/v1/documents/${id}/comments`);
+  expect((await comments.json()).items).toEqual([]);
+  await expect(peer.getByText("Please check this heading")).toHaveCount(0);
+  await reviewer.getByRole("button", { name: "Post comment" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(reviewer.getByRole("dialog", { name: "Comment thread" })).toContainText(
+    "Please check this heading",
+  );
+  await reviewer.context().close();
+});
+
 test("a signed-out reader sees cursor chat but cannot send it", async ({
   page,
   browser,

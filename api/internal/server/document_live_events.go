@@ -89,6 +89,11 @@ type cursor struct {
 	Points  []cursorPoint `json:"points"`
 }
 
+type cursorPick struct {
+	Path  string `json:"path"`
+	Draft bool   `json:"draft,omitempty"`
+}
+
 type cursorPoint struct {
 	T      int64        `json:"t"`
 	Path   string       `json:"path"`
@@ -97,6 +102,7 @@ type cursorPoint struct {
 	Z      float64      `json:"z,omitempty"`
 	V      *cursorPlace `json:"v,omitempty"`
 	M      string       `json:"m,omitempty"`
+	Pick   *cursorPick  `json:"pick,omitempty"`
 	E      string       `json:"e,omitempty"`
 	C      *int         `json:"c,omitempty"`
 	A      *int         `json:"a,omitempty"`
@@ -136,6 +142,7 @@ func (p cursorPoint) valid() bool {
 	place := cursorPlace{Path: p.Path, X: p.X, Y: p.Y, Z: p.Z}
 	return p.T >= 0 && place.valid(0, 1) &&
 		(p.V == nil || p.V.valid(-maxViewFraction, maxViewFraction)) &&
+		(p.Pick == nil || (p.Pick.Path != "" && cursorPathPattern.MatchString(p.Pick.Path))) &&
 		plainText(p.M, maxCursorMessage) && cursorPathPattern.MatchString(p.E) &&
 		caretOffset(p.C) && caretOffset(p.A) && (p.A == nil || p.C != nil)
 }

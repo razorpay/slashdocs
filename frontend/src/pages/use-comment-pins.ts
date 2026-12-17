@@ -9,6 +9,7 @@ import {
   parsePointAnchor,
   type PointAnchor,
 } from "@/lib/comment-pins";
+import { cursorMessage } from "@/lib/live-cursors";
 import { principalColor, principalLabel } from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { useDoc } from "./doc-context";
@@ -161,7 +162,12 @@ export function useCommentPins(
       );
     if (data.type === "slashdocs:pin-place") {
       const anchor = parsePointAnchor(data.anchor);
-      if (anchor) startDraft({ quote: anchor.quote ?? "", anchor });
+      if (anchor)
+        startDraft({
+          quote: anchor.quote ?? "",
+          anchor,
+          body: cursorMessage(data.body),
+        });
     }
     if (data.type === "slashdocs:pin-move" && typeof data.id === "string") {
       const anchor = parsePointAnchor(data.anchor);

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { CloudOff, MapPin, MessageSquareText, X } from "lucide-react";
+import { CloudOff, MapPin, MessageCircle, MessageSquareText, X } from "lucide-react";
 import { api, type Comment, type Principal } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -229,8 +229,11 @@ export function CommentComposer({
           sendLabel="Post comment"
           autoFocus
           conflict={conflict}
-          // Words that the app put in an agent request did not come back.
-          restored={!!draft.body.trim() && draft.body !== agentRequestBody(draft.quote)}
+          restored={
+            !draft.fromChat &&
+            !!draft.body.trim() &&
+            draft.body !== agentRequestBody(draft.quote)
+          }
           onDiscard={discard}
         />
       </div>
@@ -454,6 +457,7 @@ export function CommentsList({
   showsLatest,
   onPick,
   onPlacePin,
+  onChat,
   retry,
   onClose,
 }: {
@@ -462,6 +466,7 @@ export function CommentsList({
   showsLatest: boolean;
   onPick: (id: string) => void;
   onPlacePin: () => void;
+  onChat?: () => void;
   // The comments query, to load again when it failed.
   retry: RetryQuery;
   onClose: () => void;
@@ -531,6 +536,19 @@ export function CommentsList({
           )}
           <span className="ml-auto flex items-center gap-1">
             {notifications && <NotificationToggle documentId={docId} />}
+            {!signIn && onChat && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onChat}
+                aria-label="Cursor chat"
+                tooltip="Cursor chat (/)"
+                className="h-8 w-8 text-[var(--color-fg-muted)]"
+              >
+                <MessageCircle className="h-4 w-4" />
+              </Button>
+            )}
             {signIn ? (
               <Button type="button" variant="outline" size="sm" onClick={onPlacePin}>
                 Sign in to comment

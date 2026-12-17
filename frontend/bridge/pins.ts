@@ -244,7 +244,7 @@ export function pointAt(
   const view = d.defaultView;
   if (!body || !view || !d.elementFromPoint(x, y)) return null;
   const spot = at ?? spotElement(d, x, y);
-  const el = (spot === body && blockBeside(d, x, y)) || spot;
+  const el = (spot === body && blockBeside(pinBlocks(d), x, y)) || spot;
   const box = el.getBoundingClientRect();
   const named = el.getAttribute("data-slashdocs-target") || el.id;
   // The body is found by its empty path, and its text start changes often.
@@ -285,20 +285,20 @@ function spotElement(d: Document, x: number, y: number): Element {
   return body;
 }
 
-// blockBeside gives the block of d whose height holds y, nearest to x, if
-// any.
-function blockBeside(d: Document, x: number, y: number): Element | undefined {
-  const gap = (el: Element) => {
+// Of the blocks at y, pick the one nearest to x.
+function blockBeside(blocks: Element[], x: number, y: number): Element | undefined {
+  let nearest: Element | undefined;
+  let distance = Infinity;
+  for (const el of blocks) {
     const box = el.getBoundingClientRect();
-    return box.top <= y && y <= box.bottom
-      ? Math.max(box.left - x, x - box.right, 0)
-      : Infinity;
-  };
-  const [nearest] = pinBlocks(d)
-    .map((el) => ({ el, gap: gap(el) }))
-    .filter((b) => b.gap < Infinity)
-    .sort((a, b) => a.gap - b.gap);
-  return nearest?.el;
+    if (y < box.top || y > box.bottom) continue;
+    const gap = Math.max(box.left - x, x - box.right, 0);
+    if (gap < distance) {
+      distance = gap;
+      nearest = el;
+    }
+  }
+  return nearest;
 }
 
 // pinBlocks gives the blocks of a document that take a pin from the keyboard,
@@ -453,6 +453,7 @@ const CSS = `
 @media (prefers-reduced-motion:no-preference){.sd-place-hint{animation:sd-place-hint-in 180ms cubic-bezier(.23,1,.32,1)}}
 @keyframes sd-place-hint-in{from{opacity:0;translate:-50% -4px}}
 .sd-place-ring{position:fixed;left:0;top:0;z-index:2147483644;box-sizing:border-box;border-radius:4px;${FOCUS_RING};pointer-events:none}
+.sd-place-ring[data-hover]{border-radius:5px;outline:none;box-shadow:0 0 0 1.5px #2563eb;background:rgb(37 99 235 / 6%)}
 @media print{.sd-pins,.sd-place-hint,.sd-place-ring{display:none}}
 `;
 
@@ -612,6 +613,8 @@ export type PinHost = {
   post: (message: Record<string, unknown>) => void;
   // laidOut tells the bridge that the pins found their elements again.
   laidOut: () => void;
+  preview?: (target: Element | null, draft: boolean) => void;
+  placingChanged?: (on: boolean, move?: string) => void;
 };
 
 // createPinLayer draws the pins of one bridge, and places new ones.
@@ -672,6 +675,8 @@ export function createPinLayer(host: PinHost) {
   let placing = false;
   // The pin that placing moves, or none to place a new one.
   let moving: string | undefined;
+  let draftBody: string | undefined;
+  let hover: { x: number; y: number } | null = null;
   let placeStyle: HTMLStyleElement | null = null;
   let placeHint: HTMLElement | null = null;
   // While placing from the keyboard: the blocks it steps through, the one in
@@ -711,6 +716,10 @@ export function createPinLayer(host: PinHost) {
     const key = JSON.stringify(results);
     if (key !== lastResults) host.post({ type: "slashdocs:pins-result", results });
     lastResults = key;
+    if (!placing) {
+      const draft = active && placed.find((p) => p.pin.draft && p.pin.id === active);
+      host.preview?.((draft && draft.el) || null, true);
+    }
     lastPositions = null;
     // Drawn at once, so a new pin shows, and has its spot for its popover,
     // before the next frame.
@@ -997,7 +1006,7 @@ export function createPinLayer(host: PinHost) {
     draw();
     // Keep following the document until it rests for a few frames, as when
     // it animates.
-    if (stable < 3) schedule();
+    if (stable < 3) frame ||= requestAnimationFrame(tick);
   }
 
   // The frame is this window's: one asked of a document's window is lost
@@ -1010,11 +1019,13 @@ export function createPinLayer(host: PinHost) {
 
   // setPlacing starts or stops placing a pin: a new one, or the pin of the
   // id in move.
-  function setPlacing(next: boolean, move?: string) {
+  function setPlacing(next: boolean, move?: string, body?: string) {
     const nextMoving = next ? move : undefined;
     if (!d || (placing === next && moving === nextMoving)) return;
     placing = next;
     moving = nextMoving;
+    draftBody = placing && !moving ? body : undefined;
+    hover = null;
     placeStyle?.remove();
     placeHint?.remove();
     ring.remove();
@@ -1030,15 +1041,19 @@ export function createPinLayer(host: PinHost) {
       placeHint.textContent = `Click ${moving ? "the new spot" : "a spot"}, or use Tab and Enter. Esc to cancel.`;
       layer.after(placeHint);
     }
+    host.preview?.(null, false);
+    host.placingChanged?.(placing, moving);
     host.post({ type: "slashdocs:pin-placing", on: placing, move: moving });
   }
 
   // place ends placing with a pin at anchor: a new one, or the moved one.
   function place(anchor: PinAnchor | null) {
     const id = moving;
+    const body = draftBody;
     setPlacing(false);
     if (anchor && id) move(id, anchor);
-    else if (anchor) host.post({ type: "slashdocs:pin-place", anchor });
+    else if (anchor)
+      host.post({ type: "slashdocs:pin-place", anchor, ...(body && { body }) });
   }
 
   // placeKey places from the keyboard: Tab and the arrow keys move a ring
@@ -1052,12 +1067,14 @@ export function createPinLayer(host: PinHost) {
     ev.stopImmediatePropagation();
     if (ev.key === "Escape") return setPlacing(false);
     if (ev.key === "Enter") {
+      if (hover) return place(pointAt(d, hover.x, hover.y));
       if (!ringed) return;
       // At the top left corner, from where the pin's body covers the least
       // of the block.
       const box = ringed.getBoundingClientRect();
       return place(pointAt(d, box.left, box.top, ringed));
     }
+    hover = null;
     const list = (blocks ??= pinBlocks(d));
     if (!list.length) return;
     // The first step goes to the first block in view, or back to the last.
@@ -1067,15 +1084,24 @@ export function createPinLayer(host: PinHost) {
       at >= 0 ? at + step : step > 0 ? Math.max(0, list.findIndex(inView)) : -1;
     ringed = list[(next + list.length) % list.length];
     ringed.scrollIntoView({ block: "nearest", behavior: scrollBehavior(d) });
-    layer.after(ring);
     placeRing();
     schedule();
   }
 
   // placeRing draws the ring around the block it is on.
   function placeRing() {
-    if (!ringed) return;
-    const box = ringed.getBoundingClientRect();
+    let target = ringed;
+    if (hover && d?.body) {
+      const { x, y } = hover;
+      target = spotElement(d, x, y);
+      if (target === d.body)
+        target = blockBeside((blocks ??= pinBlocks(d)), x, y) ?? null;
+    }
+    if (placing) host.preview?.(target, false);
+    if (!target) return ring.remove();
+    if (!ring.isConnected) layer.after(ring);
+    ring.toggleAttribute("data-hover", !!hover);
+    const box = target.getBoundingClientRect();
     ring.style.translate = `${box.left}px ${box.top}px`;
     ring.style.width = `${box.width}px`;
     ring.style.height = `${box.height}px`;
@@ -1096,6 +1122,7 @@ export function createPinLayer(host: PinHost) {
     observer = new MutationObserver(() => {
       relayout ||= window.requestAnimationFrame(() => {
         relayout = 0;
+        blocks = null;
         layout();
       });
     });
@@ -1113,6 +1140,7 @@ export function createPinLayer(host: PinHost) {
       "resize",
       () => {
         droppedFaces.clear();
+        blocks = null;
         for (const p of placed) p.sure = false;
         lastPositions = null;
         schedule();
@@ -1120,6 +1148,24 @@ export function createPinLayer(host: PinHost) {
       { signal },
     );
     doc.addEventListener("keydown", placeKey, { capture: true, signal });
+    doc.addEventListener(
+      "pointermove",
+      (e) => {
+        if (!placing || e.pointerType === "touch") return;
+        hover = { x: e.clientX, y: e.clientY };
+        schedule();
+      },
+      options,
+    );
+    doc.addEventListener(
+      "pointerout",
+      (e) => {
+        if (!hover || e.relatedTarget) return;
+        hover = null;
+        schedule();
+      },
+      options,
+    );
     void doc.fonts?.ready.then(schedule);
     // While placing, a press is not a click into the document: it neither
     // moves the editor's caret nor starts a selection.

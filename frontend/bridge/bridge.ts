@@ -14,7 +14,8 @@ import {
   reveal,
 } from "./highlight.ts";
 import { createAgentActivity } from "./agent-activity.ts";
-import { createCursorChat, createCursorLayer, trackPointer } from "./cursors.ts";
+import { createCursorChat } from "./cursor-chat.ts";
+import { createCursorLayer, trackPointer } from "./cursors.ts";
 import { createPinLayer, parsePins, type PinRect } from "./pins.ts";
 import {
   blockOf,
@@ -152,17 +153,16 @@ type Theme = "dark" | "light";
     parent.postMessage({ type: "slashdocs:unfollowed" }, targetOrigin()),
   );
   const agents = createAgentActivity(cursors.agent);
+  let pointer: ReturnType<typeof trackPointer>;
   const pins = createPinLayer({
+    preview: (target, draft) => pointer?.preview(target, draft),
     doc,
     post: (message) => parent.postMessage(message, targetOrigin()),
     laidOut: () => scheduleCommentPositions(),
+    placingChanged: (on, move) => chat?.placingChanged(on, move),
   });
-  // This reader's cursor color, which the app gives only to a reader who can
-  // chat at their cursor.
-  let chatColor: string | undefined;
-  // The cursor chat of the current document, which the app opens when "/" is
-  // pressed outside the document.
-  let chat: { open: () => boolean } | null = null;
+  let speaker: { name: string; owner?: string } | undefined;
+  let chat: ReturnType<typeof createCursorChat> | null = null;
   // A focused pin sits in this window, over the document, so its keys reach
   // this window, not the document. Give them the document's shortcuts (Esc,
   // C, the Esc chords) but leave the button its own keys. The same goes for
@@ -2578,6 +2578,10 @@ type Theme = "dark" | "light";
         });
     };
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && chat?.escape()) {
+        ev.preventDefault();
+        return;
+      }
       // An Esc that closes the actions at the selection is theirs alone.
       if (ev.key === "Escape") {
         const shown = !!selectionAction?.isConnected;
@@ -2684,7 +2688,7 @@ type Theme = "dark" | "light";
       ev.preventDefault();
       const range = selectedRange(d.getSelection());
       if (range) commitSelection(range);
-      else if (!textEditing) pins.setPlacing(!pins.isPlacing());
+      else if (!textEditing && !chat?.promote()) pins.setPlacing(!pins.isPlacing());
     };
     d.addEventListener("keydown", onKey);
     d.defaultView?.addEventListener("keydown", onModeKey);
@@ -2744,10 +2748,18 @@ type Theme = "dark" | "light";
     d.defaultView?.addEventListener("resize", cursors.refresh);
     d.defaultView?.addEventListener("resize", cursors.refollow);
     cursors.watchInput(d);
-    const pointer = trackPointer(d, (spot) =>
+    pointer = trackPointer(d, (spot) =>
       parent.postMessage({ type: "slashdocs:pointer", spot }, targetOrigin()),
     );
-    chat = pointer ? createCursorChat(d, pointer, () => chatColor) : null;
+    chat?.close();
+    chat = pointer
+      ? createCursorChat(d, pointer, {
+          speaker: () => speaker,
+          agentFor: cursors.agentFor,
+          chatOwner: cursors.chatOwner,
+          place: (on, body) => pins.setPlacing(on, undefined, body),
+        })
+      : null;
     // A document that reloads by itself while being edited stays editable.
     textEditor = null;
     scriptText = null;
@@ -2990,14 +3002,18 @@ type Theme = "dark" | "light";
     } else if (e.data.type === "slashdocs:unfollow-cursor") {
       cursors.unfollow();
     } else if (e.data.type === "slashdocs:open-cursor-chat") {
-      chat?.open();
+      chat?.open(e.data.fromPanel === true);
     } else if (e.data.type === "slashdocs:chord") {
       armChord(e.data.armed === true);
     } else if (e.data.type === "slashdocs:cursor-chat") {
-      chatColor =
-        typeof e.data.color === "string" && /^#[0-9a-f]{3,8}$/i.test(e.data.color)
-          ? e.data.color
+      speaker =
+        e.data.enabled === true
+          ? {
+              name: typeof e.data.name === "string" ? e.data.name : "You",
+              owner: typeof e.data.owner === "string" ? e.data.owner : undefined,
+            }
           : undefined;
+      if (!speaker) chat?.close();
     } else if (e.data.type === "slashdocs:pins") {
       pins.setPins(
         parsePins(e.data.pins),

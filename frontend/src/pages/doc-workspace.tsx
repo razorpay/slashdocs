@@ -209,6 +209,7 @@ export function DocWorkspace({
     documentPrinterRef.current?.();
   }, []);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const chat = useRef<(() => void) | null>(null);
   const [frameReady, setFrameReady] = useState(false);
   const liveText = useRef<LiveText | null>(null);
   const registerLiveText = useCallback((text: LiveText | null) => {
@@ -352,6 +353,7 @@ export function DocWorkspace({
         const same = list.find(
           (draft) =>
             draft.body.trim() &&
+            (!selection.body || draft.body === selection.body) &&
             draft.version === draftVersion &&
             draft.quote === selection.quote &&
             key(draft.anchor) === key(selection.anchor),
@@ -365,6 +367,7 @@ export function DocWorkspace({
           version: draftVersion,
           ...selection,
           body: selection.body ?? "",
+          ...(selection.anchor?.point && selection.body && { fromChat: true }),
           mentions: [],
           updatedAt: Date.now(),
         };
@@ -394,7 +397,9 @@ export function DocWorkspace({
     (draftId: string, text: DraftText) =>
       updateDrafts((list) =>
         list.map((d) =>
-          d.id === draftId ? { ...d, ...text, updatedAt: Date.now() } : d,
+          d.id === draftId
+            ? { ...d, ...text, fromChat: undefined, updatedAt: Date.now() }
+            : d,
         ),
       ),
     [updateDrafts],
@@ -679,6 +684,7 @@ export function DocWorkspace({
     <>
       {version ? (
         <RenderFrame
+          chat={chat}
           chordArmed={chord.phase === "armed"}
           cover={listOpen && !isMobile && !crowded ? PANEL_ROOM : 0}
           onCrowded={() => setCrowded(true)}
@@ -774,6 +780,15 @@ export function DocWorkspace({
                     showsLatest={showsLatest}
                     onPick={pickComment}
                     onPlacePin={placePin}
+                    onChat={
+                      frameReady && principal
+                        ? () => {
+                            setListOpen(false);
+                            // The mobile sheet must release the inert document before it can take focus.
+                            requestAnimationFrame(() => chat.current?.());
+                          }
+                        : undefined
+                    }
                     retry={comments}
                     onClose={() => setListOpen(false)}
                   />

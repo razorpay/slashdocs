@@ -51,12 +51,21 @@ function textTarget(el: Element): AgentTarget {
   return { el, range };
 }
 
-const labels = {
+const agentLabels = {
   claude: "Claude Code",
   codex: "Codex",
   cursor: "Cursor",
   grok: "Grok Build",
 };
+export function agentBadge(el: HTMLElement, agent: AgentCursor["agent"]) {
+  const key = agent && Object.hasOwn(agentLabels, agent) ? agent : undefined;
+  const tool = key ? agentLabels[key] : "Agent";
+  el.innerHTML = key
+    ? `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="${AGENT_PATHS[key]}"/></svg>`
+    : ICON_SPARK;
+  return tool;
+}
+
 const statuses = { editing: "Editing", looking: "Looking here", edited: "Edited" };
 const icons = {
   looking: '<circle cx="8" cy="8" r="3"/>',
@@ -117,11 +126,7 @@ function update(cursor: Pointer) {
   } = cursor;
   if (state === "done") return;
   el.style.setProperty("--agent-color", color);
-  const key = agent && Object.hasOwn(labels, agent) ? agent : undefined;
-  const tool = key ? labels[key] : "Agent";
-  tag.innerHTML = key
-    ? `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="${AGENT_PATHS[key]}"/></svg>`
-    : ICON_SPARK;
+  const tool = agentBadge(tag, agent);
   const user = document.createElement("span");
   user.textContent = name.endsWith(".bot") ? name.split("@")[0] : name;
   tag.append(tool, user);
@@ -243,7 +248,7 @@ export function createAgentLayer(
       showing.add(event.owner);
       const x = box.right - 2;
       const y = box.bottom - 3;
-      const direction = y < 8 ? "↑" : y > innerHeight - 70 ? "↓" : "";
+      const direction = box.bottom <= 0 ? "↑" : box.top >= innerHeight ? "↓" : "";
       if (resized || (tag.dataset.direction ?? "") !== direction) {
         tag.dataset.direction = direction;
         tag.disabled = !direction;
@@ -252,7 +257,8 @@ export function createAgentLayer(
         pointer.width = Math.max(pointer.status.offsetWidth, tag.offsetWidth);
       }
       const tx = Math.max(8, Math.min(innerWidth - pointer.width - 22, x));
-      let ty = Math.max(8, Math.min(innerHeight - 90, y));
+      const nearBottom = !direction && y > innerHeight - 90 && box.top > 80;
+      let ty = nearBottom ? box.top - 15 : Math.max(8, Math.min(innerHeight - 90, y));
       const placement = [
         tx,
         ty,
@@ -266,10 +272,10 @@ export function createAgentLayer(
         const covered =
           !direction &&
           textLines(d, new DOMRect(tx + 14, ty + 19, pointer.width, 51)).length > 0;
-        const beside = covered && tx + 14 > box.right && ty > 65;
-        const above = covered && !beside && box.top > 78;
+        const beside = !nearBottom && covered && tx + 14 > box.right && ty > 65;
+        const above = !nearBottom && covered && !beside && box.top > 78;
         pointer.lift = beside ? 23 : above ? ty - box.top + 15 : 0;
-        const offset = beside ? "-43px" : above ? "-71px" : "";
+        const offset = beside ? "-43px" : above || nearBottom ? "-71px" : "";
         tag.style.translate = pointer.status.style.translate = offset
           ? "0 " + offset
           : "";
@@ -290,6 +296,11 @@ export function createAgentLayer(
     tick,
     clear,
     size: () => pointers.size,
+    agentFor(owner?: string) {
+      if (!owner) return;
+      for (const { event } of pointers.values())
+        if (event.owner === owner && event.agent) return event.agent;
+    },
     showing: (id: string) => showing.has(id),
   };
 }

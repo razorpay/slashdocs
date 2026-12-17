@@ -360,8 +360,10 @@ export type CursorPlace = { path: string; x: number; y: number; z?: number };
 // of the caret in the text of that block, in UTF-16 code units, and in a the
 // offset of the other end of their selection in that block, when they
 // selected text. A hidden spot means that the pointer left the document. It
-// may still carry the view, the block, the caret and the selection end.
+// may still carry the view, the block, the caret, the selection end and
+// the target of a comment in progress (pick).
 export type CursorSpot = CursorPlace & {
+  pick?: { path: string; draft?: boolean };
   v?: CursorPlace;
   m?: string;
   e?: string;

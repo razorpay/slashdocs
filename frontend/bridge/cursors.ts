@@ -1,4 +1,5 @@
 import { createAgentLayer } from "./agent-cursors.ts";
+import { chatCSS, chatName, MAX_CURSOR_MESSAGE } from "./cursor-chat.ts";
 import { ARROW_PATH } from "./agent-icons.ts";
 import type { CursorPlace, CursorPoint, CursorSpot } from "../src/api.ts";
 import {
@@ -67,10 +68,6 @@ function fraction(offset: number, size: number, clamp = true): number {
 
 // A view's place may lie outside its element, up to this many times its size.
 export const MAX_VIEW_FRACTION = 1000;
-// A cursor chat message holds at most this many characters, like the server.
-const MAX_CURSOR_MESSAGE = 100;
-// A sent cursor chat message stays this long after Enter.
-const MESSAGE_LINGER = 5000;
 // The cursor chat field and labels keep this far from the window's edges.
 const EDGE = 8;
 // After a resize, the followed view is put back once this long has passed.
@@ -279,11 +276,12 @@ function within(box: DOMRect, clip: DOMRect): DOMRect | null {
   return width > 0 && height > 0 ? new DOMRect(left, top, width, height) : null;
 }
 
-type PointerTracker = {
+export type PointerTracker = {
   // position is the pointer's place in the document viewport, if it is there.
   position: () => { x: number; y: number } | null;
   // setMessage shows a cursor chat message at this viewer's cursor, or none.
   setMessage: (message: string) => void;
+  preview: (target: Element | null, draft: boolean) => void;
 };
 
 // A spot for a pointer outside the document, which may still carry the view.
@@ -304,6 +302,8 @@ export function trackPointer(
   if (!view) return;
   let pointer: { x: number; y: number } | null = null;
   let message = "";
+  let pick: CursorSpot["pick"];
+  let picked: Element | null = null;
   let frame = 0;
   let reported = "";
   let edited = -Infinity;
@@ -346,16 +346,24 @@ export function trackPointer(
   };
   const send = () => {
     frame = 0;
-    const at = pointer && cursorSpot(d, pointer.x, pointer.y);
+    const at = pointer
+      ? cursorSpot(d, pointer.x, pointer.y)
+      : message
+        ? cursorSpot(d, view.innerWidth / 2, view.innerHeight / 2)
+        : null;
     const centerPlace = center();
     const edit = editing();
-    const extras = { ...(centerPlace && { v: centerPlace }), ...edit };
+    const extras = {
+      ...(centerPlace && { v: centerPlace }),
+      ...edit,
+      ...(pick && { pick }),
+    };
     // With the pointer out of the document, the view and the edited block are
     // still sent, so that followers keep following while this viewer zooms by
     // key or reads, and others see where they type.
     const spot: CursorSpot | null = at
       ? { ...at, ...extras, ...(message && { m: message }) }
-      : centerPlace || edit
+      : centerPlace || edit || pick
         ? { ...LEFT, ...extras }
         : null;
     const key = JSON.stringify(spot);
@@ -399,100 +407,18 @@ export function trackPointer(
   schedule();
   return {
     position: () => pointer,
+    preview(target, draft) {
+      if (target === picked && (!target || !!pick?.draft === draft)) return;
+      picked = target;
+      const path = target && pathOf(target);
+      pick = path ? { path, ...(draft && { draft }) } : undefined;
+      schedule();
+    },
     setMessage: (next) => {
       message = next.replace(CONTROL_CHARS, " ").trim().slice(0, MAX_CURSOR_MESSAGE);
       schedule();
     },
   };
-}
-
-// createCursorChat lets a viewer type a short message at their cursor, as in
-// Figma: "/" opens a field by the pointer, and others see the text live at
-// this viewer's cursor. Enter keeps it a few seconds. Esc clears it. The field
-// lives in the bridge window, over the document, and lets the pointer through.
-export function createCursorChat(
-  d: Document,
-  pointer: PointerTracker,
-  // color gives this viewer's cursor color, as others see it, or nothing when
-  // this viewer cannot chat, as when signed out.
-  color: () => string | undefined,
-) {
-  document.getElementById("slashdocs-cursor-chat")?.remove();
-  const box = document.createElement("div");
-  box.id = "slashdocs-cursor-chat";
-  box.className = "slashdocs-chat";
-  box.hidden = true;
-  // A textarea, so the sender sees the message wrap as others do.
-  const input = document.createElement("textarea");
-  input.rows = 1;
-  input.maxLength = MAX_CURSOR_MESSAGE;
-  input.placeholder = "Say something";
-  input.setAttribute("aria-label", "Cursor chat message");
-  box.appendChild(input);
-  document.body.appendChild(box);
-  let linger = 0;
-  // place keeps the field by the pointer, and flips it to the pointer's
-  // other side near the right or bottom edge so it never goes off screen.
-  const place = () => {
-    const at = pointer.position();
-    if (!at) return;
-    const w = box.offsetWidth;
-    const h = box.offsetHeight;
-    const x = at.x + 14 + w > window.innerWidth - EDGE ? at.x - 6 - w : at.x + 14;
-    const y = at.y + 18 + h > window.innerHeight - EDGE ? at.y - 6 - h : at.y + 18;
-    box.style.transform = `translate(${Math.max(EDGE, x)}px,${Math.max(EDGE, y)}px)`;
-  };
-  const close = (keep: boolean) => {
-    if (box.hidden) return;
-    box.hidden = true;
-    const text = input.value.trim();
-    input.value = "";
-    window.clearTimeout(linger);
-    pointer.setMessage(keep ? text : "");
-    if (keep && text)
-      linger = window.setTimeout(() => pointer.setMessage(""), MESSAGE_LINGER);
-    d.defaultView?.focus();
-  };
-  // open shows the field at the pointer, if the pointer is in the document.
-  const open = () => {
-    const own = color();
-    if (!own || !pointer.position()) return false;
-    window.clearTimeout(linger);
-    pointer.setMessage("");
-    box.style.setProperty("--c", own);
-    box.hidden = false;
-    place();
-    input.focus();
-    return true;
-  };
-  // After the document's own handlers, so a document that takes "/" keeps it.
-  d.defaultView?.addEventListener("keydown", (e) => {
-    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented)
-      return;
-    if (isEditableTarget(d, e.target)) return;
-    if (open()) e.preventDefault();
-  });
-  d.addEventListener("pointermove", () => !box.hidden && place(), {
-    capture: true,
-    passive: true,
-  });
-  input.addEventListener("input", () => {
-    // One line: a pasted line break becomes a space.
-    if (/[\r\n]/.test(input.value)) input.value = input.value.replace(/[\r\n]+/g, " ");
-    pointer.setMessage(input.value);
-    place();
-  });
-  input.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    // Enter that ends an IME composition picks the text; it does not send.
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Enter" || e.key === "Escape") {
-      e.preventDefault();
-      close(e.key === "Enter");
-    }
-  });
-  input.addEventListener("blur", () => close(true));
-  return { open };
 }
 
 // A track holds a cursor's points that playback has not passed. offset maps
@@ -637,6 +563,10 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // frame covers no text of the document.
 // --c is the followed viewer's color, or this viewer's own for the chat.
 const BRIDGE_CSS = `
+.sd-comment-preview {position:absolute;left:0;top:0;border-radius:5px;outline:1.5px dashed var(--c);background:color-mix(in srgb, var(--c) 6%, transparent)}
+.sd-comment-preview[data-label] {outline-style:solid}
+.sd-comment-preview[data-label]::after {content:attr(data-label);position:absolute;bottom:100%;left:-1px;width:max-content;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 7px;background:var(--c);color:white;font:500 12px/14px Inter,system-ui,sans-serif;border-radius:8px 8px 8px 0}
+.sd-comment-preview[data-below]::after{top:100%;bottom:auto;border-radius:0 8px 8px 8px}
 .slashdocs-follow{position:fixed;inset:0;z-index:2147483646;pointer-events:none;border:2px solid var(--c);opacity:0;visibility:hidden;transition:opacity 100ms ease-out,visibility 0s linear 100ms}
 .slashdocs-follow[data-on]{opacity:1;visibility:visible;transition:opacity 150ms cubic-bezier(.23,1,.32,1),visibility 0s}
 .slashdocs-edit{position:absolute;left:0;top:0;opacity:0;transition:opacity 120ms ease-out}
@@ -651,9 +581,7 @@ const BRIDGE_CSS = `
 .slashdocs-edit>em{max-width:160px;overflow:hidden;text-overflow:ellipsis;padding:0 4px;font-weight:600;line-height:14px;opacity:0;transition:opacity 300ms ease-out}
 .slashdocs-edit[data-flag]>em{opacity:1;transition-duration:120ms}
 @media (prefers-reduced-motion:reduce){.slashdocs-edit,.slashdocs-edit>em{transition:none}}
-.slashdocs-chat{position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none}
-.slashdocs-chat textarea{all:unset;display:block;box-sizing:border-box;field-sizing:content;min-width:120px;max-width:260px;padding:5px 10px;border-radius:3px 12px 12px 12px;background:var(--c,#27272a);color:#fff;font:500 13px/18px system-ui,-apple-system,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;resize:none;box-shadow:0 1px 3px rgba(0,0,0,.2);caret-color:#fff}
-.slashdocs-chat textarea::placeholder{color:rgba(255,255,255,.7)}
+${chatCSS}
 `;
 
 // createCursorLayer draws other viewers' cursors over the document frame,
@@ -672,7 +600,12 @@ export function createCursorLayer(
   const cursors = new Map<string, Cursor>();
   const edits = new Map<string, EditMark>();
   const elements = new WeakMap<CursorPlace, Element | undefined>();
+  const picks = new Map<
+    string,
+    { path: string; ring: HTMLElement; target?: Element }
+  >();
   const agents = createAgentLayer(doc, refresh, () => unfollow(true));
+  let chattingHere: string | undefined;
   let frame = 0;
   let lastFrame = 0;
   // Until this time, cursors redraw on every frame.
@@ -724,7 +657,8 @@ export function createCursorLayer(
     arrow.setAttribute("stroke-linejoin", "round");
     svg.appendChild(arrow);
     const label = document.createElement("span");
-    label.style.cssText = `position:absolute;left:${LABEL_X}px;top:${LABEL_Y}px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;border-radius:4px 10px 10px 10px;color:#fff;font:500 12px/14px Inter,-apple-system,system-ui,sans-serif;box-shadow:0 1px 2px #0000001f,0 4px 12px #00000014,inset 0 -1px 1px #0000001a;transform-origin:0 0`;
+    label.className = "sd-cursor-label";
+    label.style.cssText = `position:absolute;left:${LABEL_X}px;top:${LABEL_Y}px;transform-origin:0 0`;
     el.append(svg, label);
     layer.appendChild(el);
     const cursor = {
@@ -889,8 +823,14 @@ export function createCursorLayer(
     let moving = false;
     const activePeople = new Set<string>();
     if (agents.size()) {
+      if (chattingHere) activePeople.add(chattingHere);
       for (const cursor of cursors.values()) {
-        if (cursor.owner && cursor.movedAt && now - cursor.movedAt < 2500)
+        if (
+          cursor.owner &&
+          cursor.movedAt !== undefined &&
+          (cursor.label.classList.contains("sd-chat-bubble") ||
+            now - cursor.movedAt < 2500)
+        )
           activePeople.add(cursor.owner);
       }
       moving = agents.tick(now, activePeople);
@@ -943,6 +883,18 @@ export function createCursorLayer(
         Math.abs(y - cursor.y) > 0.1;
     }
     edits.forEach(placeEdit);
+    for (const preview of picks.values()) {
+      const { ring, path } = preview;
+      if (view && !preview.target?.isConnected)
+        preview.target = elementAtPath(view.document, path);
+      const box = preview.target?.getBoundingClientRect();
+      ring.hidden = !box?.width || !box.height;
+      if (!box || ring.hidden) continue;
+      ring.style.translate = `${box.left}px ${box.top}px`;
+      ring.style.width = `${box.width}px`;
+      ring.style.height = `${box.height}px`;
+      ring.toggleAttribute("data-below", box.top < 24);
+    }
     if (moving || now < settleUntil) refresh();
     else lastFrame = 0;
   }
@@ -956,6 +908,24 @@ export function createCursorLayer(
   function receive(remote: RemoteCursor) {
     const { session, name, color, points } = remote;
     const last = points.at(-1);
+    const preview = picks.get(session);
+    if (last?.pick) {
+      const { path, draft } = last.pick;
+      const ring = preview?.ring ?? document.createElement("div");
+      if (!preview) {
+        ring.className = "sd-comment-preview";
+        layer.prepend(ring);
+      }
+      ring.style.setProperty("--c", color);
+      if (draft)
+        ring.dataset.label =
+          (name.endsWith(".bot") ? name.split("@")[0] : name) + " is commenting";
+      else delete ring.dataset.label;
+      if (preview?.path !== path) picks.set(session, { path, ring });
+    } else if (preview) {
+      preview.ring.remove();
+      picks.delete(session);
+    }
     if (!last?.e) unmarkEdit(session);
     else markEdit(remote, last.e, last.c, last.a);
     const cursor = cursors.get(session) ?? create(session);
@@ -966,7 +936,7 @@ export function createCursorLayer(
     // The label grows into a bubble when a message starts and back when it
     // ends; a quick settle from slightly smaller hides the jump in size.
     // Keystrokes within a message change the text only.
-    const chatting = cursor.label.style.whiteSpace === "normal";
+    const chatting = cursor.label.classList.contains("sd-chat-bubble");
     if (!!message !== chatting && cursor.label.textContent && !reducedMotion(doc()))
       cursor.label.animate(
         [
@@ -975,30 +945,22 @@ export function createCursorLayer(
         ],
         { duration: 160, easing: "cubic-bezier(.23,1,.32,1)" },
       );
+    cursor.label.classList.toggle("sd-chat-bubble", !!message);
     if (message) {
-      const who =
-        cursor.label.querySelector("small") ?? document.createElement("small");
-      const chat = who.nextElementSibling ?? document.createElement("span");
-      if (!who.parentNode) {
-        who.style.cssText =
-          "display:block;font:500 11px/14px Inter,system-ui,sans-serif;opacity:.8;margin-bottom:3px";
-        cursor.label.replaceChildren(who, chat);
-      }
-      if (who.textContent !== name) who.textContent = name;
-      if (chat.textContent !== message) chat.textContent = message;
-    } else if (cursor.label.firstElementChild || cursor.label.textContent !== name)
+      if (!chatting)
+        cursor.label.replaceChildren(
+          document.createElement("small"),
+          document.createElement("span"),
+        );
+      chatName(
+        cursor.label.querySelector("small")!,
+        name,
+        agents.agentFor(remote.owner),
+      );
+      const text = cursor.label.lastElementChild!;
+      if (text.textContent !== message) text.textContent = message;
+    } else if (chatting || cursor.label.textContent !== name)
       cursor.label.textContent = name;
-    cursor.label.style.whiteSpace = message ? "normal" : "nowrap";
-    // A long word wraps instead of running under the edge.
-    cursor.label.style.overflowWrap = message ? "anywhere" : "";
-    cursor.label.style.maxWidth = message ? "min(240px, 100vw - 36px)" : "260px";
-    cursor.label.style.width = message ? "max-content" : "";
-    cursor.label.style.fontSize = message ? "13px" : "12px";
-    cursor.label.style.padding = message ? "6px 10px 7px" : "4px 8px 4px 7px";
-    cursor.label.style.lineHeight = message ? "17px" : "14px";
-    cursor.label.style.borderRadius = message
-      ? "4px 14px 14px 14px"
-      : "4px 10px 10px 10px";
     cursor.label.style.background = color;
     cursor.arrow.setAttribute("fill", color);
     cursor.labelSize = { w: cursor.label.offsetWidth, h: cursor.label.offsetHeight };
@@ -1022,6 +984,8 @@ export function createCursorLayer(
 
   function clear() {
     agents.clear();
+    for (const { ring } of picks.values()) ring.remove();
+    picks.clear();
     views.clear();
     edits.forEach((_, session) => unmarkEdit(session));
     for (const cursor of cursors.values()) cursor.el.remove();
@@ -1190,6 +1154,11 @@ export function createCursorLayer(
   return {
     receive,
     agent: agents.receive,
+    agentFor: agents.agentFor,
+    chatOwner(owner?: string) {
+      chattingHere = owner;
+      refresh();
+    },
     clear,
     follow,
     unfollow,
