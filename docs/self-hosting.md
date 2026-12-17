@@ -705,6 +705,13 @@ batch of pointer positions goes to every replica as a notification. In `poll`
 mode, a viewer sees only the cursors of viewers that the same replica serves.
 Thus, use `notify` when you run more than one replica.
 
+Agent cursors use the same relay. Editors can call `point_document` over MCP
+or `POST /v1/documents/{id}/agent-cursor`. A reader sees the authenticated
+editor, the target and the optional message. Each replica accepts up to 60
+updates per principal per minute. The browser tracks at most 32 concurrent
+agent cursors and drops them on expiry. Neither a new connection nor a
+reconnect replays them. Use `notify` for delivery across replicas.
+
 The document page holds one WebSocket for each open document, at
 `GET /v1/documents/{id}/live`. It carries the events of the stream to the
 page, and the presence and the cursor of the viewer to the server. The server

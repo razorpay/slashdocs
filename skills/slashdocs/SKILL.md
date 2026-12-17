@@ -90,6 +90,19 @@ the current HTML; add surrounding text to make it unique, or pass `--all`
 term. If one does not match, nothing is saved. Push the whole file
 only for restructuring or large rewrites.
 
+### Live agent cursors
+
+When reviewing a hosted document together, show readers what you are working
+on with `slashdocs docs point <id> --state editing --element-id retries`
+(MCP `point_document`). Use an HTML ID without `#` or a unique phrase with
+`--text`. Use `looking` to point without editing. All readers can see your
+target and optional `--message`. Keep private material out of both.
+
+Send `--state done` without a target to clear the cursor. It also disappears
+after 30 seconds. Use a distinct `--session` per concurrent agent. For a
+short pointer on a saved edit, use `docs edit --agent-cursor`. MCP
+`edit_document` does this automatically. Use comments for lasting feedback.
+
 ### Comments
 
 A comment is on exact text (`docs comments create --quote`, MCP:
