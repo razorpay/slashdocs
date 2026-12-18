@@ -60,10 +60,15 @@ const QUOTE_PREVIEW = 160;
 // How long a reply that a link names stays tinted.
 const LINKED_TINT_MS = 2000;
 
-function Quote({ text }: { text: string }) {
+function Quote({ text, className }: { text: string; className?: string }) {
   if (!text) return null;
   return (
-    <blockquote className="mt-1 rounded-r-md border-l-2 border-[var(--color-accent)] bg-[var(--color-surface-muted)] py-1.5 pl-2 pr-2 text-xs leading-relaxed break-words text-[var(--color-fg-muted)]">
+    <blockquote
+      className={cn(
+        "mt-1 rounded-r-md border-l-2 border-[var(--color-accent)] bg-[var(--color-surface-muted)] py-1.5 pl-2 pr-2 text-xs leading-relaxed break-words text-[var(--color-fg-muted)]",
+        className,
+      )}
+    >
       {text.length > QUOTE_PREVIEW ? text.slice(0, QUOTE_PREVIEW) + "…" : text}
     </blockquote>
   );
@@ -199,26 +204,25 @@ export function CommentComposer({
         </span>
         <CloseButton label="Discard comment" onClick={discard} />
       </div>
-      <div className="ml-7">
-        {unanchoredComments.has(draft.id) && (
-          <Badge variant="warning" className="mt-1">
-            Not found in this version
-          </Badge>
-        )}
-        <Quote
-          text={anchorLabel({ selected_text: draft.quote, anchor: draft.anchor })}
-        />
-        {create.isPending ? (
-          <div className="mt-2">
-            <SendingMessage text={create.variables} />
-          </div>
-        ) : null}
-        {isAgentRequest(text.body) ? (
-          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
-            Agents with access to this document read comments.
-          </p>
-        ) : null}
-      </div>
+      {unanchoredComments.has(draft.id) && (
+        <Badge variant="warning" className="mt-1">
+          Not found in this version
+        </Badge>
+      )}
+      <Quote
+        className="pl-[calc(--spacing(3)-1px)]"
+        text={anchorLabel({ selected_text: draft.quote, anchor: draft.anchor })}
+      />
+      {create.isPending ? (
+        <div className="mt-2">
+          <SendingMessage text={create.variables} />
+        </div>
+      ) : null}
+      {isAgentRequest(text.body) ? (
+        <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
+          Agents with access to this document read comments.
+        </p>
+      ) : null}
       <div className="pt-2">
         <ComposeField
           value={text}
