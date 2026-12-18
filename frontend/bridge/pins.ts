@@ -1198,12 +1198,32 @@ export function createPinLayer(host: PinHost) {
     const view = d?.defaultView;
     if (!p || !d || !view) return false;
     const clear = viewOf(d, true);
-    if (p.shown && holds(clear, faceBox(p))) return true;
+    const face = faceBox(p);
+    if (p.shown && holds(clear, face) && p.y <= clear.bottom) return true;
     const behavior = scrollBehavior(d);
-    // A block taller than the view, as the body, brings its spot into view.
-    if (p.el && p.el.getBoundingClientRect().height < clear.height)
-      p.el.scrollIntoView({ block: "center", inline: "nearest", behavior });
-    else view.scrollBy({ top: p.y - clear.height / 2, behavior });
+    // If a sheet grows over a pin, scroll only as far as needed to
+    // uncover it. Centering the block loses the reader's place.
+    const bottom = Math.max(p.y, face.bottom);
+    const underSheet = p.shown && covered(d) > 0 && bottom > clear.bottom;
+    const block = p.el?.getBoundingClientRect();
+    if (
+      p.el &&
+      block &&
+      block.height < clear.height &&
+      (!underSheet || block.bottom >= bottom)
+    ) {
+      p.el.scrollIntoView({
+        block: underSheet ? "nearest" : "center",
+        inline: "nearest",
+        behavior,
+      });
+    } else {
+      // On a tall block or when the face sticks out, reveal the pin itself.
+      view.scrollBy({
+        top: underSheet ? bottom - clear.bottom + GAP : p.y - clear.height / 2,
+        behavior,
+      });
+    }
     return true;
   }
 

@@ -108,9 +108,16 @@ export function useCommentPins(
   useEffect(() => {
     if (ready) postToFrame({ type: "slashdocs:pins", pins, active: activeComment });
   }, [ready, pins, activeComment, postToFrame]);
-  // The frame takes the focus, so that placing takes keys too.
+  // Do not echo a placement change from the frame back to it. A delayed
+  // echo of C can otherwise restart placement after the reader hit Esc.
+  const framePlacing = useRef<boolean | string>(false);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready) {
+      framePlacing.current = false;
+      return;
+    }
+    if (placingPin === framePlacing.current) return;
+    framePlacing.current = placingPin;
     postToFrame({
       type: "slashdocs:pin-placing",
       on: !!placingPin,
@@ -156,10 +163,12 @@ export function useCommentPins(
       setUnanchoredComments("pins", ids("placed", false));
       setMovedPins(ids("moved", true));
     }
-    if (data.type === "slashdocs:pin-placing")
-      setPlacingPin(
-        data.on === true && (typeof data.move === "string" ? data.move : true),
-      );
+    if (data.type === "slashdocs:pin-placing") {
+      const next =
+        data.on === true && (typeof data.move === "string" ? data.move : true);
+      framePlacing.current = next;
+      setPlacingPin(next);
+    }
     if (data.type === "slashdocs:pin-place") {
       const anchor = parsePointAnchor(data.anchor);
       if (anchor)
