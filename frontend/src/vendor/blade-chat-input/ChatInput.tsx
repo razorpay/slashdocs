@@ -34,11 +34,13 @@ export function ChatInput({ submit, onKeyDown, ...props }: ChatInputProps) {
       className="input-glow cursor-text rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-elevated)]"
       onMouseDownCapture={handleInnerMouseDownCapture}
     >
+      {/* Leave room for the heading, quoted line and send bar in the
+          60vh popover. Longer drafts scroll within the textarea. */}
       <textarea
         {...props}
         rows={2}
         onKeyDown={handleKeyDown}
-        className="block max-h-[min(35vh,200px)] min-h-14 w-full min-w-0 resize-y bg-transparent px-4 pt-4 text-sm leading-5 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-fg-muted)] [field-sizing:content] supports-[field-sizing:content]:resize-none"
+        className="block max-h-[min(200px,60dvh-10rem)] min-h-14 w-full min-w-0 resize-y bg-transparent px-4 pt-4 text-sm leading-5 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-fg-muted)] [field-sizing:content] supports-[field-sizing:content]:resize-none"
       />
       <div className="flex items-center justify-end p-4">
         <Button
