@@ -13,6 +13,7 @@ export type DraftText = MentionDraft & { held?: MentionDraft };
 // still post after the document changes, even when its text is gone.
 export type CommentDraft = DraftText & {
   id: string;
+  fromChat?: boolean;
   version: string;
   // Empty for a point comment on an element without text.
   quote: string;

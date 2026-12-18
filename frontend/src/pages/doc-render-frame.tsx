@@ -5,7 +5,15 @@ import {
   TEXT_LINK_PREFIX,
 } from "../../bridge/text-link";
 import { isCaret, type Caret } from "../../bridge/caret";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { toast } from "sonner";
 import { useLocation } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -24,7 +32,7 @@ import { LoadError } from "@/components/error-state";
 import { CHORD_KEYS } from "@/lib/esc-chord";
 import { cursorsShownStore, parseCursorSpot } from "@/lib/live-cursors";
 import { agentRequestBody } from "@/lib/agent-request";
-import { principalColor } from "@/lib/principals";
+import { useSelf } from "@/lib/hooks";
 import { randomId } from "@/lib/uuid";
 import { useDocumentExport } from "./use-document-export";
 import { useDoc } from "./doc-context";
@@ -68,10 +76,12 @@ const SCROLL_MS = 500;
 // serves the theme and KV; this adds comments, selection, zoom, and links.
 // Painting is driven by the bridge's ready signal.
 export function RenderFrame({
+  chat,
   chordArmed = false,
   cover = 0,
   onCrowded,
 }: {
+  chat?: Ref<() => void>;
   // The Esc chord waits for a letter. The document gives the letter to it
   // then, and not to its own keys.
   chordArmed?: boolean;
@@ -317,9 +327,10 @@ export function RenderFrame({
   const showsAt = useCallback<typeof frameShows>(
     (seq, version) => {
       shownSeq.current = seq;
+      postToFrame({ type: "slashdocs:cursor-revision", seq, version });
       frameShows(seq, version);
     },
-    [frameShows],
+    [frameShows, postToFrame],
   );
   const anchorOf = useCallback(
     (id: string) =>
@@ -820,12 +831,26 @@ export function RenderFrame({
   useCommentPins(ref, frameOrigin, ready, postToFrame);
   useCommentJumps(ready, postToFrame);
 
-  // A signed-in reader chats at their cursor in their cursor color. A
-  // signed-out reader sees the chat of others but cannot send.
-  const chatColor = principal && !signIn ? principalColor(principal) : undefined;
+  const self = useSelf(principal);
+  const canChat = !!principal && !signIn;
   useEffect(() => {
-    if (ready) postToFrame({ type: "slashdocs:cursor-chat", color: chatColor });
-  }, [ready, chatColor, postToFrame]);
+    if (ready)
+      postToFrame({
+        type: "slashdocs:cursor-chat",
+        enabled: canChat,
+        name: canChat && (self?.name || "You"),
+        owner: canChat && principal?.id,
+      });
+  }, [ready, canChat, self?.name, principal?.id, postToFrame]);
+  const openChat = useCallback(
+    (fromPanel = false) => {
+      if (!ready || !canChat) return;
+      ref.current?.focus({ preventScroll: true });
+      postToFrame({ type: "slashdocs:open-cursor-chat", fromPanel });
+    },
+    [ready, canChat, postToFrame, ref],
+  );
+  useImperativeHandle(chat, () => () => openChat(true), [openChat]);
   useEffect(() => {
     if (ready) postToFrame({ type: "slashdocs:chord", armed: chordArmed });
   }, [ready, chordArmed, postToFrame]);
@@ -844,16 +869,16 @@ export function RenderFrame({
   // when the pointer is over it. The key is taken, so that it does not also
   // open the browser's quick find, which takes the focus from the chat.
   useEffect(() => {
-    if (!ready || !chatColor) return;
+    if (!ready || !canChat) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || typingOrInLayer(e))
         return;
       e.preventDefault();
-      postToFrame({ type: "slashdocs:open-cursor-chat" });
+      openChat();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ready, chatColor, postToFrame]);
+  }, [ready, canChat, openChat]);
 
   // The page holds the event stream; the bridge host forwards its KV changes.
   useEffect(() => subscribeDocumentKV(deliverKV), [subscribeDocumentKV, deliverKV]);

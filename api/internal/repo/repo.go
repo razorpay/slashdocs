@@ -694,6 +694,7 @@ const (
 	DocumentEventApprovals = "approvals"
 	DocumentEventPresence  = "presence"
 	DocumentEventCursor    = "cursor"
+	DocumentEventAgent     = "agent"
 	// DocumentEventAccess tells the open streams of a document that its
 	// access changed. With no document, it tells all open streams. A stream
 	// examines the access of its viewer then, and does not send the event on.

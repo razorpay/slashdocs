@@ -15,6 +15,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import type { Replacement } from "@/lib/source-edits";
 import { createCursorBatch } from "@/lib/live-cursors";
 import { principalColor, principalLabel, samePrincipal } from "@/lib/principals";
+import type { AgentCursor } from "../../bridge/agent-cursors";
 import type { RemoteCursor } from "../../bridge/cursors";
 import { randomId } from "@/lib/uuid";
 import { noticeBuild } from "@/lib/build";
@@ -48,7 +49,7 @@ export type Viewer = {
 };
 
 export type DocumentKVListener = (event: DocumentKVEvent) => void;
-export type CursorListener = (cursor: RemoteCursor) => void;
+export type CursorListener = (cursor: RemoteCursor | AgentCursor) => void;
 
 type DocumentEventHandlers = Partial<
   Record<NonNullable<DocumentKVEvent["kind"]>, DocumentKVListener>
@@ -184,7 +185,7 @@ export function useDocumentStream({
       on === cursorOn.current ? cursor : hiddenCursor(cursor),
     [],
   );
-  const emitCursor = useCallback((cursor: RemoteCursor) => {
+  const emitCursor = useCallback((cursor: RemoteCursor | AgentCursor) => {
     cursorListeners.current.forEach((listener) => listener(cursor));
   }, []);
 
@@ -243,6 +244,18 @@ export function useDocumentStream({
           return next;
         });
       },
+      agent: (event) => {
+        const actor = event.updated_by;
+        if (!actor || !event.data) return;
+        const data = event.data as AgentCursor;
+        emitCursor({
+          ...data,
+          session: `agent:${actor.type}:${actor.id}:${data.session ?? ""}`,
+          name: principalLabel(actor),
+          owner: actor.id,
+          color: principalColor(actor),
+        });
+      },
       cursor: (event) => {
         const data = event.data as DocumentCursor | undefined;
         const viewer = event.updated_by;
@@ -253,6 +266,7 @@ export function useDocumentStream({
         const cursor = {
           session: data.session,
           name: principalLabel(viewer),
+          owner: viewer.id,
           color: principalColor(viewer),
           own,
           points: own

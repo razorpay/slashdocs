@@ -45,6 +45,7 @@ func docsCmd(g *globals, out io.Writer) *cobra.Command {
 		pullCmd(g, out),
 		docsPushCmd(g, out),
 		docsEditCmd(g, out),
+		docsPointCmd(g, out),
 		versionsCmd(g, out),
 		commentsCmd(g, out),
 		waitCmd(g, out),
@@ -828,10 +829,44 @@ func writeSavedVersion(cl *Client, doc, version, file string, pushed []byte) []b
 	return saved
 }
 
+func agentFlags(cmd *cobra.Command, agent, session *string) {
+	cmd.Flags().StringVar(agent, "agent", "", "coding tool for the cursor label (codex, claude, cursor or grok)")
+	cmd.Flags().StringVar(session, "session", "", "reuse the same ID for updates from one agent (8 to 64 letters, digits, underscores or hyphens)")
+}
+
+func docsPointCmd(g *globals, out io.Writer) *cobra.Command {
+	var state, element, text, status, session, agent string
+	cmd := &cobra.Command{
+		Use:   "point <doc_id>",
+		Short: "Show readers where your agent is working",
+		Example: `  slashdocs docs point doc_123 --agent codex --element-id retries --state editing --message "Checking the retry delay"
+  slashdocs docs point doc_123 --text "When to retry"
+  slashdocs docs point doc_123 --state done`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if g.local {
+				return usageError{errors.New("live cursors require a slashdocs server")}
+			}
+			payload := map[string]string{"state": state, "element_id": element, "text": text, "message": status, "session": session, "agent": agent}
+			return action(g, out, func(c *Client) ([]byte, error) {
+				return c.doJSON("POST", apiPath("/v1/documents/%s/agent-cursor", args[0]), payload)
+			}, func(map[string]any) string { return "Sent agent cursor update for " + args[0] + "." })
+		},
+	}
+	cmd.Flags().StringVar(&state, "state", "looking", "looking, editing or done (omit the target for done)")
+	cmd.Flags().StringVar(&element, "element-id", "", "HTML id without the leading #")
+	cmd.Flags().StringVar(&text, "text", "", "unique phrase in the rendered document")
+	cmd.Flags().StringVar(&status, "message", "", "short status visible to all readers (up to 100 characters)")
+	agentFlags(cmd, &agent, &session)
+	cmd.MarkFlagsMutuallyExclusive("element-id", "text")
+	return cmd
+}
+
 func docsEditCmd(g *globals, out io.Writer) *cobra.Command {
 	var olds, news []string
 	var editsFile, summary string
-	var all, force bool
+	var all, force, agentCursor bool
+	var agent, session string
 	cmd := &cobra.Command{
 		Use:   "edit <doc_id>",
 		Short: "Replace text in a document without uploading it again",
@@ -857,6 +892,13 @@ another part of it since you read it.`,
 				return err
 			}
 			payload := map[string]any{"edits": edits}
+			if agentCursor || agent != "" || session != "" {
+				if g.local {
+					return usageError{errors.New("live cursors require a slashdocs server")}
+				}
+				payload["agent_cursor"] = true
+				payload["agent"], payload["session"] = agent, session
+			}
 			if force {
 				payload["allow_secrets"] = true
 			}
@@ -884,6 +926,8 @@ another part of it since you read it.`,
 			return printSavedVersion(out, g, args[0], cl.Base, saved, "")
 		},
 	}
+	agentFlags(cmd, &agent, &session)
+	cmd.Flags().BoolVar(&agentCursor, "agent-cursor", false, "point readers at this agent edit when it changes one block")
 	cmd.Flags().StringArrayVar(&olds, "old", nil, "exact text to replace; repeat with --new for several edits")
 	cmd.Flags().StringArrayVar(&news, "new", nil, "replacement for the --old at the same position")
 	cmd.Flags().BoolVar(&all, "all", false, "replace every occurrence of each --old, not just one")

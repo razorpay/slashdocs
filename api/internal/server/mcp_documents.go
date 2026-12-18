@@ -51,6 +51,7 @@ func registerMCPDocumentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	registerMCPDocumentLabelTools(server, api)
 	registerMCPVersionTools(server, api)
 	registerMCPEditTool(server, api)
+	registerMCPAgentCursorTool(server, api)
 	registerMCPCommentTools(server, api)
 	registerMCPPointCommentTool(server, api)
 	registerMCPCommentMutationTools(server, api)
@@ -326,10 +327,19 @@ func registerMCPVersionTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	})
 }
 
+func mcpAgent() mcp.ToolOption {
+	return mcp.WithString("agent", mcp.Description("Your coding tool, for the live cursor label. Omit for other tools."), mcp.Enum("codex", "claude", "cursor", "grok"))
+}
+
+func mcpAgentSession() mcp.ToolOption {
+	return mcp.WithString("session", mcp.Description("Reuse this ID across points, edits and done when running multiple agents."), mcp.Pattern(presenceSessionPattern.String()))
+}
+
 func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	server.AddTool(mcp.NewTool("edit_document", mutationOptions(false, false,
 		mcp.WithDescription(fmt.Sprintf("Change a document by exact find-and-replace on its source (HTML, or Markdown or another format) and save the result as a new version, without resending the document. Each old_string must occur exactly once in the current source: copy it from get_document_html and include enough surrounding text to make it unique, or set replace_all to replace every occurrence. Edits apply in order, each to the result of the one before. If any edit does not match, nothing is saved and the error names that edit. Up to %d edits per call. Everything outside the replaced strings stays byte-for-byte the same, so comments elsewhere stay anchored.", textedit.MaxEdits)),
 		mcpDocumentID(),
+		mcpAgent(), mcpAgentSession(),
 		mcp.WithArray("edits", mcp.Required(), mcp.Description("Replacements to make, in order."), mcp.Items(map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -351,11 +361,32 @@ func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if invalid != nil {
 			return invalid, nil
 		}
-		payload := map[string]any{"edits": edits, allowSecretsField: request.GetBool("force", false)}
+		payload := map[string]any{
+			"edits": edits, "agent_cursor": true, allowSecretsField: request.GetBool("force", false),
+			"agent": request.GetString("agent", ""), "session": request.GetString("session", ""),
+		}
 		if summary := request.GetString("change_summary", ""); summary != "" {
 			payload["change_summary"] = summary
 		}
 		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/edits", payload, mcpParams("id", doc), api.handlers.editDocument)
+	})
+}
+
+func registerMCPAgentCursorTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
+	server.AddTool(mcp.NewTool("point_document", mutationOptions(false, false,
+		mcp.WithDescription("Show readers where your agent is working on the live document. Requires editor access. For looking or editing, pass either element_id or unique visible text. Use done without a target to clear the cursor. Readers can see the target and message. Never send secrets."),
+		mcpDocumentID(),
+		mcpAgent(), mcpAgentSession(),
+		mcp.WithString("state", mcp.Required(), mcp.Enum("looking", "editing", "done")),
+		mcp.WithString("element_id", mcp.Description("The HTML id without a leading #."), mcp.MaxLength(maxAgentTarget)),
+		mcp.WithString("text", mcp.Description("A unique phrase in the rendered document."), mcp.MaxLength(maxAgentTarget)),
+		mcp.WithString("message", mcp.Description("A short status for readers."), mcp.MaxLength(maxCursorMessage)),
+	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		doc, invalid := mcpRequired(request, "document_id")
+		if invalid != nil {
+			return invalid, nil
+		}
+		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/agent-cursor", request.GetArguments(), mcpParams("id", doc), api.handlers.postAgentCursor)
 	})
 }
 

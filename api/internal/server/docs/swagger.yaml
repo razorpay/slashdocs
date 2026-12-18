@@ -360,6 +360,35 @@ definitions:
       sha256:
         type: string
     type: object
+  server.agentCursorRequest:
+    properties:
+      agent:
+        enum:
+        - codex
+        - claude
+        - cursor
+        - grok
+        type: string
+      element_id:
+        maxLength: 256
+        type: string
+      message:
+        maxLength: 100
+        type: string
+      session:
+        type: string
+      state:
+        enum:
+        - looking
+        - editing
+        - done
+        type: string
+      text:
+        maxLength: 256
+        type: string
+    required:
+    - state
+    type: object
   server.ambiguousPathResponse:
     properties:
       candidates:
@@ -774,6 +803,15 @@ definitions:
     type: object
   server.editDocumentRequest:
     properties:
+      agent:
+        enum:
+        - codex
+        - claude
+        - cursor
+        - grok
+        type: string
+      agent_cursor:
+        type: boolean
       allow_secrets:
         description: |-
           AllowSecrets keeps the secrets that the edits add, such as API keys.
@@ -785,6 +823,8 @@ definitions:
         items:
           $ref: '#/definitions/textedit.Edit'
         type: array
+      session:
+        type: string
     type: object
   server.editDocumentResponse:
     properties:
@@ -1650,6 +1690,55 @@ paths:
       - bearerAuth: []
       - cookieAuth: []
       summary: Decline a request for access to a document
+      tags:
+      - documents
+  /v1/documents/{id}/agent-cursor:
+    post:
+      consumes:
+      - application/json
+      description: Requires editor access. Use looking or editing with either an HTML
+        element_id or unique visible text. Send done without a target to clear the
+        cursor. Reuse session across calls for the same agent. The server relays the
+        cursor to current readers without storing it.
+      parameters:
+      - description: Document ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Agent cursor
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/server.agentCursorRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+      summary: Show an agent cursor on the live document
       tags:
       - documents
   /v1/documents/{id}/approvals:

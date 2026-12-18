@@ -338,7 +338,7 @@ export type DocumentKVEvent = {
   // Stream events other than KV changes set kind. Presence and cursor events
   // carry data, and a document event carries data: the newest seq and its
   // version, and the operation that made it when that is small.
-  kind?: "kv" | "document" | "comments" | "approvals" | "presence" | "cursor";
+  kind?: "kv" | "document" | "comments" | "approvals" | "presence" | "cursor" | "agent";
   data?: unknown;
 };
 // A viewer's place in a document, published on the document event stream.
@@ -360,8 +360,10 @@ export type CursorPlace = { path: string; x: number; y: number; z?: number };
 // of the caret in the text of that block, in UTF-16 code units, and in a the
 // offset of the other end of their selection in that block, when they
 // selected text. A hidden spot means that the pointer left the document. It
-// may still carry the view, the block, the caret and the selection end.
+// may still carry the view, the block, the caret, the selection end and
+// the target of a comment in progress (pick).
 export type CursorSpot = CursorPlace & {
+  pick?: { path: string; draft?: boolean };
   v?: CursorPlace;
   m?: string;
   e?: string;

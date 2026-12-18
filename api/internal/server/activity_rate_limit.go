@@ -37,12 +37,18 @@ func newActivityLimit(perMinute int) *activityLimit {
 func activityRateLimit(perMinute int) gin.HandlerFunc { return newActivityLimit(perMinute).handle }
 
 func (l *activityLimit) handle(c *gin.Context) {
+	if l.check(c) {
+		c.Next()
+	}
+}
+
+func (l *activityLimit) check(c *gin.Context) bool {
 	if !l.allow(activityKey(c)) {
 		c.Header("Retry-After", "60")
 		c.AbortWithStatusJSON(http.StatusTooManyRequests, errorResponse("rate_limited", "Too many requests. Try again in a minute.", nil))
-		return
+		return false
 	}
-	c.Next()
+	return true
 }
 
 // activityKey names the budget of the caller.

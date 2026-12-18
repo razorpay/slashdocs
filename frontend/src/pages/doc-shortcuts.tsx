@@ -73,7 +73,12 @@ const SECTIONS: Section[] = [
   },
   {
     title: "Cursors",
-    rows: [[["/"], "Chat at your cursor"]],
+    rows: [
+      [["/"], "Chat at your cursor"],
+      [["Enter"], "Keep the message visible for five seconds"],
+      [["C"], "Pin the message after pressing Enter"],
+      [["Esc"], "Close cursor chat"],
+    ],
   },
 ];
 

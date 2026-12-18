@@ -287,7 +287,9 @@ describe("useDocumentStream", () => {
     (_name, following, same, other) => {
       const { result, source } = setup(following);
       const shown: RemoteCursor[] = [];
-      result.current.subscribeCursors((cursor) => shown.push(cursor));
+      result.current.subscribeCursors((cursor) => {
+        if ("points" in cursor) shown.push(cursor);
+      });
 
       source.receive("cursor", cursorOn(same));
       expect(shown.at(-1)?.points.at(-1)?.hidden).toBeUndefined();

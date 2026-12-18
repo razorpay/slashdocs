@@ -65,8 +65,10 @@ func savedStatus(onto repo.SavedOn) int {
 
 // editDocumentRequest is the body of POST /v1/documents/{id}/edits.
 type editDocumentRequest struct {
+	agentIdentity
 	ChangeSummary string          `json:"change_summary,omitempty"`
 	Edits         []textedit.Edit `json:"edits"`
+	AgentCursor   bool            `json:"agent_cursor,omitempty"`
 	// AllowSecrets keeps the secrets that the edits add, such as API keys.
 	// Without it, edits that add secrets get 422 secrets_detected.
 	AllowSecrets bool `json:"allow_secrets,omitempty"`
@@ -265,6 +267,10 @@ func (h handlers) editDocument(c *gin.Context) {
 		badRequest(c, "invalid edit request")
 		return
 	}
+	if err := in.validate(); err != nil {
+		badRequest(c, err.Error())
+		return
+	}
 	if len(in.Edits) == 0 || len(in.Edits) > textedit.MaxEdits {
 		badRequest(c, fmt.Sprintf("pass between 1 and %d edits", textedit.MaxEdits))
 		return
@@ -301,6 +307,11 @@ func (h handlers) editDocument(c *gin.Context) {
 	var notice *securityNotice
 	if !onto.Unchanged {
 		incVersion("edited", actorType(c))
+		if in.AgentCursor && h.deps.agentCursorLimit.allow(activityKey(c)) {
+			if err := h.relayAgentCursor(c, agentCursorRequest{agentIdentity: in.agentIdentity, State: "edited"}, v.ID, v.Seq); err != nil {
+				slog.WarnContext(c.Request.Context(), "agent cursor relay failed", slog.String("document_id", docID), slog.Any("error", err))
+			}
+		}
 		h.followLater(c, docID)
 		h.logSafety(c, verdict, docID, v.ID)
 		notice = versionNotice(verdict)

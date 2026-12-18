@@ -110,6 +110,48 @@ test("chats at the cursor, and follows a viewer until the reader scrolls", async
   await reviewer.context().close();
 });
 
+test("cursor chat can become a pinned draft without publishing its edits", async ({
+  page,
+  browser,
+  slashdocs,
+}) => {
+  const title = uniqueName("Chat to comment");
+  const { id } = await slashdocs.createDocument(title, documentHTML(title));
+  await slashdocs.shareWithAnyone(id, "commenter");
+  const path = `/app/d/${id}`;
+  await page.goto(path);
+  const reviewer = await reviewerOn(browser, path);
+  await expect(page.getByRole("button", { name: /^reviewer/ })).toBeVisible();
+  const peer = bridge(page);
+  const frame = bridge(reviewer);
+  const input = frame.getByRole("textbox", { name: "Cursor chat message" });
+  await reviewer.getByRole("button", { name: "Comments", exact: true }).click();
+  await reviewer.getByRole("button", { name: "Cursor chat", exact: true }).click();
+  await expect(input).toBeFocused();
+  await input.fill("Check this");
+  await expect(peer.getByText("Check this", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "Comment", exact: true }).click();
+  const heading = renderedDocument(reviewer).locator("#s0 h2");
+  await heading.hover();
+  const preview = peer.locator(".sd-comment-preview");
+  await expect(preview).toBeVisible();
+  await expect(peer.getByText("Check this", { exact: true })).toHaveCount(0);
+  await heading.click();
+  const draft = reviewer.getByPlaceholder("Add a comment…");
+  await expect(draft).toHaveValue("Check this");
+  await expect(preview).toHaveAttribute("data-label", /reviewer is commenting/i);
+  await draft.fill("Please check this heading");
+  const comments = await page.request.get(`/v1/documents/${id}/comments`);
+  expect((await comments.json()).items).toEqual([]);
+  await expect(peer.getByText("Please check this heading")).toHaveCount(0);
+  await reviewer.getByRole("button", { name: "Post comment" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(reviewer.getByRole("dialog", { name: "Comment thread" })).toContainText(
+    "Please check this heading",
+  );
+  await reviewer.context().close();
+});
+
 test("a signed-out reader sees cursor chat but cannot send it", async ({
   page,
   browser,
@@ -355,4 +397,77 @@ test("the doc bar names the followed viewer, and stops following from the keyboa
   await expect(stop).toBeHidden();
   await expect(frame).not.toHaveAttribute("data-on");
   await reviewer.context().close();
+});
+
+test("agent cursors follow the rendered document without creating comments", async ({
+  page,
+  slashdocs,
+}) => {
+  const title = uniqueName("Agent review");
+  const { id } = await slashdocs.createDocument(
+    title,
+    `<!doctype html><title>${title}</title><h1 id="policy">Retry policy</h1>
+    <p>Wait 10 seconds before trying again.</p><p>Receipt</p><p>Receipt</p>
+    <h2 id="refunds" style="margin-top:200vh">Refunds</h2>`,
+  );
+  const api = `/v1/documents/${id}`;
+  const send = (data: object, route = "agent-cursor") =>
+    page.request.post(`${api}/${route}`, { headers: { Origin: APP_ORIGIN }, data });
+  const connected = page
+    .waitForEvent(
+      "websocket",
+      (socket) => new URL(socket.url()).pathname === `${api}/live`,
+    )
+    .then((socket) => socket.waitForEvent("framereceived"));
+  await page.goto(`/app/d/${id}`);
+  await connected;
+  await expect(renderedDocument(page).locator("#policy")).toBeVisible();
+  const label = bridge(page).getByRole("status");
+  expect(
+    (
+      await send({
+        state: "editing",
+        agent: "codex",
+        element_id: "policy",
+        message: "Checking delay",
+      })
+    ).status(),
+  ).toBe(204);
+  await expect(
+    bridge(page).getByRole("button", { name: /Codex.*admin/i }),
+  ).toBeVisible();
+  await expect(label).toHaveText("Checking delay");
+  await expect(label.locator("..")).toHaveCSS("opacity", "1");
+  await expect(bridge(page).locator("canvas")).toBeVisible();
+  await send({ state: "looking", text: "Receipt" });
+  await expect(label).toHaveCount(0);
+  await send({ state: "looking", text: "10 seconds" });
+  await expect(label).toHaveText(/Looking/);
+  await send({ state: "done" });
+  await expect(label).toHaveCount(0);
+  expect((await send({ state: "edited" })).status()).toBe(400);
+  expect(
+    (await send({ state: "editing", element_id: "policy", agent: "invalid" })).status(),
+  ).toBe(400);
+  expect(
+    (
+      await send(
+        {
+          agent_cursor: true,
+          edits: [{ old_string: "10 seconds", new_string: "30 seconds" }],
+        },
+        "edits",
+      )
+    ).status(),
+  ).toBe(201);
+  await expect(renderedDocument(page).getByText(/Wait 30 seconds/)).toBeVisible();
+  await expect(label).toHaveText(/Edited/);
+  await expect(label).toHaveCount(0, { timeout: 10_000 });
+  await send({ state: "looking", element_id: "refunds" });
+  const jump = bridge(page).getByRole("button", { name: /Jump to .*’s agent/ });
+  await jump.click();
+  await expect(renderedDocument(page).locator("#refunds")).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  const comments = await page.request.get(`${api}/comments`);
+  expect((await comments.json()).items).toEqual([]);
 });

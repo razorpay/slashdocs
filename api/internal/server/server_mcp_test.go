@@ -58,6 +58,7 @@ var expectedMCPTools = []string{
 	"move_document_to_folder",
 	"move_document_to_root",
 	"move_folder",
+	"point_document",
 	"react_comment",
 	"remove_document_approver",
 	"rename_document",

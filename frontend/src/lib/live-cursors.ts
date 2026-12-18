@@ -26,6 +26,16 @@ const MAX_MESSAGE = 100;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
+export function cursorMessage(m: unknown) {
+  return typeof m === "string" &&
+    m &&
+    m.length <= 2 * MAX_MESSAGE &&
+    [...m].length <= MAX_MESSAGE &&
+    !CONTROL.test(m)
+    ? m
+    : undefined;
+}
+
 function parsePlace(value: unknown, limit = { min: 0, max: 1 }): CursorPlace | null {
   const { path, x, y, z } = (value ?? {}) as Record<string, unknown>;
   const fraction = (n: unknown): n is number =>
@@ -40,10 +50,9 @@ function parsePlace(value: unknown, limit = { min: 0, max: 1 }): CursorPlace | n
 // document's own scripts. Anything else means that the pointer left. An
 // invalid view, message, edited block, caret or selection end is dropped. A
 // caret goes with its block, and the other end of a selection with its
-// caret. A spot for a pointer that left keeps only its view, edited block,
-// caret and selection end, and is null without a view and a block.
+// caret. A hidden pointer can still report its view, edits and comment target.
 export function parseCursorSpot(value: unknown): CursorSpot | null {
-  const { m, e, c, a, v, hidden } = (value ?? {}) as Record<string, unknown>;
+  const { m, e, c, a, v, hidden, pick } = (value ?? {}) as Record<string, unknown>;
   const offset = (n: unknown): n is number =>
     Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_CARET;
   const view = parsePlace(v, {
@@ -52,18 +61,21 @@ export function parseCursorSpot(value: unknown): CursorSpot | null {
   });
   const edit = typeof e === "string" && e && SPOT_PATH.test(e) ? e : undefined;
   const caret = edit && offset(c) ? c : undefined;
+  const { path, draft } = (pick ?? {}) as Record<string, unknown>;
+  const target =
+    typeof path === "string" && path && SPOT_PATH.test(path)
+      ? { path, ...(draft === true && { draft: true }) }
+      : undefined;
   const extras = {
+    ...(target && { pick: target }),
     ...(view && { v: view }),
     ...(edit && { e: edit }),
     ...(caret !== undefined && { c: caret }),
     ...(caret !== undefined && offset(a) && { a }),
   };
-  if (hidden === true) return view || edit ? { ...HIDDEN, ...extras } : null;
+  if (hidden === true) return view || edit || target ? { ...HIDDEN, ...extras } : null;
   const spot = parsePlace(value);
-  const message =
-    typeof m === "string" && m && [...m].length <= MAX_MESSAGE && !CONTROL.test(m)
-      ? m
-      : undefined;
+  const message = cursorMessage(m);
   return spot && { ...spot, ...extras, ...(message && { m: message }) };
 }
 
@@ -90,7 +102,10 @@ export function createCursorBatch(send: (points: CursorPoint[]) => Promise<unkno
     const points = queue.map((point, i) => {
       const copy = { ...point };
       if (i !== newestView) delete copy.v;
-      if (i !== queue.length - 1) delete copy.m;
+      if (i !== queue.length - 1) {
+        delete copy.m;
+        delete copy.pick;
+      }
       return copy;
     });
     queue = [];

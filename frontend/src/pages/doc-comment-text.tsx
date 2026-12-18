@@ -5,10 +5,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
+  type ComponentPropsWithRef,
 } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { ChatInput } from "@/vendor/blade-chat-input/ChatInput";
 import { Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -39,7 +40,7 @@ export function MentionTextarea({
   placeholder,
   label,
   autoFocus,
-  action,
+  submit,
 }: {
   draft: MentionDraft;
   onChange: (draft: MentionDraft) => void;
@@ -48,10 +49,9 @@ export function MentionTextarea({
   // The name of a field without a placeholder.
   label?: string;
   autoFocus?: boolean;
-  // A button at the end of the field, such as Send. The notes under the
-  // field do not move it.
-  action?: ReactNode;
+  submit?: ComponentPropsWithRef<typeof ChatInput>["submit"];
 }) {
+  const field = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const beforeInputSelection = useRef<TextSelection | null>(null);
   // Caret position to apply right after the commit that renders an accepted
@@ -105,7 +105,7 @@ export function MentionTextarea({
   useLayoutEffect(() => {
     if (!visible) return;
     const place = () => {
-      const rect = ref.current?.getBoundingClientRect();
+      const rect = field.current?.getBoundingClientRect();
       if (!rect) return;
       const height = Math.min(240, suggestions.length * 64);
       setPosition({
@@ -222,45 +222,47 @@ export function MentionTextarea({
     onKeyDown?.(event);
   };
 
+  const input = {
+    ref,
+    value: draft.body,
+    onChange: () => {},
+    onInput: (event) => {
+      const el = event.currentTarget;
+      const before = beforeInputSelection.current;
+      beforeInputSelection.current = null;
+      const after = { start: el.selectionStart, end: el.selectionEnd };
+      const edit = before
+        ? inferTextareaEdit(draft.body, el.value, before, after)
+        : null;
+      onChange(reconcileMentionDraft(draft, el.value, edit));
+      syncTarget(el);
+    },
+    role: "combobox",
+    "aria-autocomplete": "list",
+    "aria-expanded": visible,
+    "aria-controls": visible ? listID : undefined,
+    "aria-activedescendant": visible ? `${listID}-${activeIndex}` : undefined,
+    onClick: (event) => syncTarget(event.currentTarget),
+    onFocus: () => setFocused(true),
+    onBlur: () => setFocused(false),
+    onKeyUp: (event) => syncTarget(event.currentTarget),
+    onSelect: (event) => syncTarget(event.currentTarget),
+    onKeyDown: handleKeyDown,
+    placeholder,
+    "aria-label": label,
+  } satisfies ComponentPropsWithRef<"textarea">;
+
   return (
-    <div className="relative min-w-0 flex-1">
-      <div className="flex items-end gap-2">
+    <div ref={field} className="relative min-w-0 flex-1">
+      {submit ? (
+        <ChatInput {...input} submit={submit} />
+      ) : (
         <Textarea
-          ref={ref}
+          {...input}
           rows={1}
-          value={draft.body}
-          onChange={() => {}}
-          onInput={(event) => {
-            const el = event.currentTarget;
-            const before = beforeInputSelection.current;
-            beforeInputSelection.current = null;
-            const after = { start: el.selectionStart, end: el.selectionEnd };
-            const edit = before
-              ? inferTextareaEdit(draft.body, el.value, before, after)
-              : null;
-            onChange(reconcileMentionDraft(draft, el.value, edit));
-            syncTarget(el);
-          }}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={visible}
-          aria-controls={visible ? listID : undefined}
-          aria-activedescendant={visible ? `${listID}-${activeIndex}` : undefined}
-          onClick={(event) => syncTarget(event.currentTarget)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onKeyUp={(event) => syncTarget(event.currentTarget)}
-          onSelect={(event) => syncTarget(event.currentTarget)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          aria-label={label}
-          // Two lines that grow with the text to about twelve, and stay in
-          // the popover. A drag sets a fixed height that stops the growth,
-          // so only a browser without field-sizing gets the drag handle.
           className="block max-h-[min(35vh,256px)] min-h-14 min-w-0 resize-y py-1.5 text-sm [field-sizing:content] supports-[field-sizing:content]:resize-none"
         />
-        {action}
-      </div>
+      )}
       {visible
         ? createPortal(
             <div
