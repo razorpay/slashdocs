@@ -3,7 +3,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent,
   type MouseEvent,
 } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +13,6 @@ import {
   MoreHorizontal,
   Pencil,
   RotateCcw,
-  Send,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -548,12 +546,6 @@ export function ComposeField({
     // the field keeps it for the next reply.
     e.currentTarget.querySelector("textarea")?.focus();
   };
-  // Enter sends; Shift+Enter (or Alt+Enter) starts a new line.
-  const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (ready) onSubmit();
-  };
   return (
     <form className="min-w-0 flex-1" onSubmit={submit}>
       <MentionTextarea
@@ -561,20 +553,7 @@ export function ComposeField({
         draft={value}
         onChange={onChange}
         placeholder={placeholder}
-        onKeyDown={sendOnEnter}
-        action={
-          <Button
-            size="icon"
-            type="submit"
-            aria-label={sendLabel}
-            title={`${sendLabel} (Enter)`}
-            aria-keyshortcuts="Enter"
-            disabled={!ready}
-            className="shrink-0"
-          >
-            <Send className="h-4 w-4" />
-          </Button>
-        }
+        submit={{ label: sendLabel, disabled: !ready }}
       />
       <DraftNotice
         conflict={conflict}

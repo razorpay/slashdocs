@@ -210,7 +210,7 @@ export function CommentComposer({
         </Badge>
       )}
       <Quote
-        className="pl-[calc(--spacing(3)-1px)]"
+        className="pl-[calc(--spacing(4)-1px)]"
         text={anchorLabel({ selected_text: draft.quote, anchor: draft.anchor })}
       />
       {create.isPending ? (

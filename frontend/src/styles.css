@@ -274,12 +274,14 @@
     border-color 200ms ease-out,
     box-shadow 200ms ease-out;
 }
-.input-glow:focus-visible {
+.input-glow:focus-visible,
+.input-glow:has(> textarea:focus-visible) {
   outline: none;
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px rgba(32, 40, 255, 0.16);
 }
-.dark .input-glow:focus-visible {
+.dark .input-glow:focus-visible,
+.dark .input-glow:has(> textarea:focus-visible) {
   box-shadow: 0 0 0 3px rgba(129, 140, 255, 0.16);
 }
 /* A field with an error keeps a red border, also with the focus. */
