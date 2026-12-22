@@ -24,12 +24,22 @@ const snippet = (c: Comment) => {
 // count, which opens each of them in turn.
 export function CommentMap({ comments }: { comments: Comment[] }) {
   const {
+    agents = [],
     commentPositions,
     documentHeight,
     activeComment,
     setActiveComment,
     scrollDocumentTo,
   } = useDoc();
+  const workingThreadIds = useMemo(
+    () =>
+      new Set(
+        agents
+          .filter((a) => a.status === "working" && a.threadId)
+          .map((a) => a.threadId!),
+      ),
+    [agents],
+  );
   const [stripRef, viewportHeight] = useClientHeight<HTMLDivElement>();
   const tickPx = useCoarsePointer() ? TOUCH_TICK_PX : TICK_PX;
 
@@ -66,12 +76,13 @@ export function CommentMap({ comments }: { comments: Comment[] }) {
     <div ref={stripRef} className="pointer-events-none absolute inset-y-0 right-0 w-3">
       {groups?.map(({ ids, y, first }) => {
         const active = !!activeComment && ids.includes(activeComment);
+        const working = ids.some((id) => workingThreadIds.has(id));
         const many = ids.length > 1;
         const quotes = ids.map((id) => snippet(byId.get(id)!)).filter(Boolean);
         const total = ticks!.length;
         const label = many
-          ? `Comments ${first} to ${first + ids.length - 1} of ${total}`
-          : `Comment ${first} of ${total}${quotes[0] ? `: ${quotes[0]}` : ""}`;
+          ? `Comments ${first} to ${first + ids.length - 1} of ${total}${working ? " (agent working)" : ""}`
+          : `Comment ${first} of ${total}${working ? " (agent working)" : ""}${quotes[0] ? `: ${quotes[0]}` : ""}`;
         return (
           <button
             key={ids[0]}
@@ -81,7 +92,10 @@ export function CommentMap({ comments }: { comments: Comment[] }) {
             tabIndex={-1}
             aria-current={active || undefined}
             aria-label={label}
-            title={quotes.join("\n")}
+            title={[
+              ...quotes,
+              ...(working ? ["Agent working on this thread"] : []),
+            ].join("\n")}
             onClick={() =>
               jump(ids[(ids.indexOf(activeComment ?? "") + 1) % ids.length])
             }
@@ -98,7 +112,12 @@ export function CommentMap({ comments }: { comments: Comment[] }) {
                   : "h-0.5 rounded-full bg-[var(--color-fg-muted)]/50",
                 active
                   ? "bg-[var(--color-accent)]"
-                  : "group-hover:bg-[var(--color-fg)]",
+                  : working
+                    ? cn(
+                        !many && "h-1",
+                        "bg-[var(--color-accent)] animate-pulse motion-reduce:animate-none",
+                      )
+                    : "group-hover:bg-[var(--color-fg)]",
               )}
             >
               {many && ids.length}

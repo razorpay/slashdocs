@@ -64,8 +64,37 @@ func (q *Queries) DocumentApprovalSummaries(ctx context.Context, documentIds []s
 	return items, nil
 }
 
+const getActiveApprovalActorVia = `-- name: GetActiveApprovalActorVia :one
+SELECT approver_via
+FROM approvals
+WHERE document_id = $1
+  AND sha256 = $2
+  AND approver_type = $3
+  AND approver_id = $4
+  AND revoked_at IS NULL
+`
+
+type GetActiveApprovalActorViaParams struct {
+	DocumentID   string
+	Sha256       string
+	ApproverType string
+	ApproverID   string
+}
+
+func (q *Queries) GetActiveApprovalActorVia(ctx context.Context, arg GetActiveApprovalActorViaParams) (string, error) {
+	row := q.db.QueryRow(ctx, getActiveApprovalActorVia,
+		arg.DocumentID,
+		arg.Sha256,
+		arg.ApproverType,
+		arg.ApproverID,
+	)
+	var approver_via string
+	err := row.Scan(&approver_via)
+	return approver_via, err
+}
+
 const getApproval = `-- name: GetApproval :one
-SELECT id, document_id, version_id, approver_type, approver_id, decision
+SELECT id, document_id, version_id, approver_type, approver_id, approver_via, decision
 FROM approvals
 WHERE id = $1 AND document_id = $2 AND revoked_at IS NULL
 `
@@ -81,6 +110,7 @@ type GetApprovalRow struct {
 	VersionID    string
 	ApproverType string
 	ApproverID   string
+	ApproverVia  string
 	Decision     string
 }
 
@@ -93,6 +123,7 @@ func (q *Queries) GetApproval(ctx context.Context, arg GetApprovalParams) (GetAp
 		&i.VersionID,
 		&i.ApproverType,
 		&i.ApproverID,
+		&i.ApproverVia,
 		&i.Decision,
 	)
 	return i, err
@@ -192,17 +223,19 @@ func (q *Queries) InsertApprovalEvent(ctx context.Context, arg InsertApprovalEve
 }
 
 const insertApprovalRequest = `-- name: InsertApprovalRequest :exec
-INSERT INTO approval_requests(id, document_id, approver_type, approver_id, requested_by_type, requested_by_id)
-VALUES($1, $2, $3, $4, $5, $6)
+INSERT INTO approval_requests(id, document_id, approver_type, approver_id, requested_by_type, requested_by_id, requested_by_via, requested_by_agent_name)
+VALUES($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertApprovalRequestParams struct {
-	ID              string
-	DocumentID      string
-	ApproverType    string
-	ApproverID      string
-	RequestedByType string
-	RequestedByID   string
+	ID                   string
+	DocumentID           string
+	ApproverType         string
+	ApproverID           string
+	RequestedByType      string
+	RequestedByID        string
+	RequestedByVia       string
+	RequestedByAgentName string
 }
 
 func (q *Queries) InsertApprovalRequest(ctx context.Context, arg InsertApprovalRequestParams) error {
@@ -213,6 +246,8 @@ func (q *Queries) InsertApprovalRequest(ctx context.Context, arg InsertApprovalR
 		arg.ApproverID,
 		arg.RequestedByType,
 		arg.RequestedByID,
+		arg.RequestedByVia,
+		arg.RequestedByAgentName,
 	)
 	return err
 }
@@ -229,7 +264,9 @@ SELECT
   r.requested_by_type,
   r.requested_by_id,
   COALESCE(au.email, '') AS requested_by_email,
-  COALESCE(au.name, asa.name, '') AS requested_by_name
+  COALESCE(au.name, asa.name, '') AS requested_by_name,
+  r.requested_by_via,
+  r.requested_by_agent_name
 FROM approval_requests r
 LEFT JOIN users u
   ON r.approver_type = 'user' AND r.approver_id = u.id
@@ -246,17 +283,19 @@ ORDER BY r.created_at, r.id
 `
 
 type ListApprovalRequestsRow struct {
-	ID                 string
-	DocumentID         string
-	ApproverType       string
-	ApproverID         string
-	ApproverEmail      string
-	ApproverName       string
-	ApproverPictureUrl string
-	RequestedByType    string
-	RequestedByID      string
-	RequestedByEmail   string
-	RequestedByName    string
+	ID                   string
+	DocumentID           string
+	ApproverType         string
+	ApproverID           string
+	ApproverEmail        string
+	ApproverName         string
+	ApproverPictureUrl   string
+	RequestedByType      string
+	RequestedByID        string
+	RequestedByEmail     string
+	RequestedByName      string
+	RequestedByVia       string
+	RequestedByAgentName string
 }
 
 // nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
@@ -282,6 +321,8 @@ func (q *Queries) ListApprovalRequests(ctx context.Context, documentID string) (
 			&i.RequestedByID,
 			&i.RequestedByEmail,
 			&i.RequestedByName,
+			&i.RequestedByVia,
+			&i.RequestedByAgentName,
 		); err != nil {
 			return nil, err
 		}
@@ -304,6 +345,8 @@ SELECT
   COALESCE(u.email, '') AS approver_email,
   COALESCE(u.name, sa.name, '') AS approver_name,
   COALESCE(u.picture_url, '') AS approver_picture_url,
+  a.approver_via,
+  a.approver_agent_name,
   a.decision,
   a.note,
   a.decided_at
@@ -333,6 +376,8 @@ type ListContentApprovalsRow struct {
 	ApproverEmail      string
 	ApproverName       string
 	ApproverPictureUrl string
+	ApproverVia        string
+	ApproverAgentName  string
 	Decision           string
 	Note               string
 	DecidedAt          pgtype.Timestamptz
@@ -359,6 +404,8 @@ func (q *Queries) ListContentApprovals(ctx context.Context, arg ListContentAppro
 			&i.ApproverEmail,
 			&i.ApproverName,
 			&i.ApproverPictureUrl,
+			&i.ApproverVia,
+			&i.ApproverAgentName,
 			&i.Decision,
 			&i.Note,
 			&i.DecidedAt,
@@ -573,23 +620,25 @@ WITH previous AS (
     AND approver_type = $5 AND approver_id = $6
     AND revoked_at IS NULL
 )
-INSERT INTO approvals(id, document_id, version_id, sha256, approver_type, approver_id, decision, note)
-VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO approvals(id, document_id, version_id, sha256, approver_type, approver_id, approver_via, approver_agent_name, decision, note)
+VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (document_id, sha256, approver_type, approver_id) WHERE revoked_at IS NULL
-DO UPDATE SET version_id = EXCLUDED.version_id, decision = EXCLUDED.decision, note = EXCLUDED.note, decided_at = now()
+DO UPDATE SET version_id = EXCLUDED.version_id, approver_via = EXCLUDED.approver_via, approver_agent_name = EXCLUDED.approver_agent_name, decision = EXCLUDED.decision, note = EXCLUDED.note, decided_at = now()
 RETURNING id, decided_at, (xmax = 0)::bool AS inserted,
-  NOT EXISTS(SELECT 1 FROM previous WHERE decision = $7 AND note = $8) AS changed
+  NOT EXISTS(SELECT 1 FROM previous WHERE decision = $9 AND note = $10) AS changed
 `
 
 type UpsertApprovalParams struct {
-	ID           string
-	DocumentID   string
-	VersionID    string
-	Sha256       string
-	ApproverType string
-	ApproverID   string
-	Decision     string
-	Note         string
+	ID                string
+	DocumentID        string
+	VersionID         string
+	Sha256            string
+	ApproverType      string
+	ApproverID        string
+	ApproverVia       string
+	ApproverAgentName string
+	Decision          string
+	Note              string
 }
 
 type UpsertApprovalRow struct {
@@ -609,6 +658,8 @@ func (q *Queries) UpsertApproval(ctx context.Context, arg UpsertApprovalParams) 
 		arg.Sha256,
 		arg.ApproverType,
 		arg.ApproverID,
+		arg.ApproverVia,
+		arg.ApproverAgentName,
 		arg.Decision,
 		arg.Note,
 	)

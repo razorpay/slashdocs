@@ -10,7 +10,9 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Minimize2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api, type Principal } from "@/api";
+import { shortActorLabel } from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { signInPath } from "@/lib/auth-state";
 import {
@@ -61,6 +63,7 @@ const THEME_LABELS = { light: "Light", dark: "Dark", system: "System" } as const
 // A document without a live event stream, such as a `slashdocs local` file,
 // has no KV events and no other viewers to tell.
 const NO_STREAM = {
+  agents: [],
   subscribeKV: () => () => {},
   reportViewport: () => {},
   moveCursor: () => {},
@@ -122,6 +125,7 @@ export function DocWorkspace({
   madeBy = NO_AUTHORS,
   shownSeq,
   holdUpdate = noop,
+  openConnectAgent,
   bar,
   banner,
 }: {
@@ -133,6 +137,7 @@ export function DocWorkspace({
   home: string;
   notifications?: boolean;
   stream?: {
+    agents?: DocContextValue["agents"];
     subscribeKV: DocContextValue["subscribeDocumentKV"];
     reportViewport: DocContextValue["reportViewport"];
     moveCursor: DocContextValue["moveCursor"];
@@ -163,6 +168,7 @@ export function DocWorkspace({
   madeBy?: DocContextValue["madeBy"];
   shownSeq?: DocContextValue["shownSeq"];
   holdUpdate?: DocContextValue["holdUpdate"];
+  openConnectAgent?: () => void;
   bar: (controls: DocBarControls) => ReactNode;
   // Shown above the document, under the bar when there is one.
   banner?: ReactNode;
@@ -269,11 +275,100 @@ export function DocWorkspace({
 
   const { leaving, resolveThread } = useResolveThread(docId, setActiveComment);
   const [jump, setJump] = useState<{ id: string }>();
-  const jumpToComment = useCallback((id: string) => {
-    setActiveComment(id);
-    setJump({ id });
-  }, []);
+  const jumpToComment = useCallback(
+    (id: string) => {
+      if (isMobile) setListOpen(false);
+      setActiveComment(id);
+      setJump({ id });
+    },
+    [isMobile],
+  );
   useCommentLink(docId, comments, jumpToComment);
+
+  // Notify the reader quietly when an agent finishes addressing a comment
+  // thread that is not currently open, with a one-click jump to view it.
+  // Snapshots thread state when work begins and only fires if the thread
+  // actually changed (preventing false positives when an agent callback fails
+  // or times out), and only while the agent remains connected.
+  const commentItems = comments.data?.items;
+  const threadSignature = useCallback(
+    (threadId: string) => {
+      const t = commentItems?.find((c) => c.id === threadId);
+      if (!t) return "";
+      const lastReply = t.replies?.at(-1);
+      return `${t.status}:${t.body}:${t.replies?.length ?? 0}:${lastReply?.id ?? ""}:${lastReply?.body ?? ""}`;
+    },
+    [commentItems],
+  );
+  const prevWorkingRef = useRef<
+    Map<string, { threadId: string; principal: Principal; beforeSig: string }>
+  >(new Map());
+  const prevDocIdRef = useRef(docId);
+  useEffect(() => {
+    if (prevDocIdRef.current !== docId) {
+      prevDocIdRef.current = docId;
+      prevWorkingRef.current.clear();
+    }
+    const liveAgents = stream.agents ?? [];
+    const liveBySession = new Map(liveAgents.map((a) => [a.session, a]));
+    const nextWorking = new Map<
+      string,
+      { threadId: string; principal: Principal; beforeSig: string }
+    >();
+    for (const a of liveAgents) {
+      if (a.status === "working" && a.threadId) {
+        const existing = prevWorkingRef.current.get(a.session);
+        const beforeSig =
+          existing && existing.threadId === a.threadId && existing.beforeSig !== ""
+            ? existing.beforeSig
+            : threadSignature(a.threadId);
+        nextWorking.set(a.session, {
+          threadId: a.threadId,
+          principal: a.principal,
+          beforeSig,
+        });
+      }
+    }
+    for (const [session, prev] of prevWorkingRef.current) {
+      const now = liveBySession.get(session);
+      const finishedThread =
+        now !== undefined &&
+        (now.status !== "working" || now.threadId !== prev.threadId);
+      const afterSig = threadSignature(prev.threadId);
+      const threadChanged =
+        prev.beforeSig !== "" && afterSig !== "" && afterSig !== prev.beforeSig;
+      if (finishedThread && threadChanged && activeComment !== prev.threadId) {
+        const targetDocId = docId;
+        const targetThreadId = prev.threadId;
+        toast.info(`${shortActorLabel(prev.principal, principal)} updated a comment`, {
+          id: `agent-done:${targetThreadId}`,
+          action: {
+            label: "View",
+            onClick: () => {
+              if (onPage.current) {
+                setListOpen(false);
+                jumpToComment(targetThreadId);
+              } else {
+                nav(
+                  `/app/d/${targetDocId}?comment=${encodeURIComponent(targetThreadId)}`,
+                );
+              }
+            },
+          },
+        });
+      }
+    }
+    prevWorkingRef.current = nextWorking;
+  }, [
+    docId,
+    stream.agents,
+    threadSignature,
+    activeComment,
+    principal,
+    jumpToComment,
+    nav,
+    onPage,
+  ]);
 
   const handleRenderedDocumentClick = useCallback(() => {
     onDocumentClick?.();
@@ -539,6 +634,8 @@ export function DocWorkspace({
       comments: readComments,
       commentsLoading: comments.isLoading,
       commentsError: !!comments.error,
+      agents: stream.agents,
+      openConnectAgent,
       notifications,
       principal,
       signIn,
@@ -609,6 +706,8 @@ export function DocWorkspace({
       readComments,
       comments.isLoading,
       comments.error,
+      stream.agents,
+      openConnectAgent,
       notifications,
       principal,
       signIn,

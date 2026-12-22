@@ -12,25 +12,42 @@ import (
 const listUnreadCommentThreads = `-- name: ListUnreadCommentThreads :many
 SELECT DISTINCT c.root_comment_id
 FROM comments c
-LEFT JOIN comment_reads r
-  ON r.thread_id = c.root_comment_id
-  AND r.principal_type = $1
-  AND r.principal_id = $2
-WHERE c.document_id = $3
-  AND NOT (c.author_type = $1 AND c.author_id = $2)
-  AND (r.read_at IS NULL OR c.created_at > r.read_at)
+LEFT JOIN comment_reads hr
+  ON NOT $1::bool
+  AND hr.thread_id = c.root_comment_id
+  AND hr.principal_type = $2
+  AND hr.principal_id = $3
+LEFT JOIN comment_agent_reads ar
+  ON $1::bool
+  AND ar.thread_id = c.root_comment_id
+  AND ar.principal_type = $2
+  AND ar.principal_id = $3
+WHERE c.document_id = $4
+  AND NOT (
+    c.author_type = $2
+    AND c.author_id = $3
+    AND (c.author_via <> '' OR c.author_type = 'service_account') = $1::bool -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
+  )
+  AND (COALESCE(ar.read_at, hr.read_at) IS NULL OR c.created_at > COALESCE(ar.read_at, hr.read_at))
 `
 
 type ListUnreadCommentThreadsParams struct {
+	ReaderIsAgent bool
 	PrincipalType string
 	PrincipalID   string
 	DocumentID    string
 }
 
-// The threads of a document that have a message by someone other than the
-// reader, newer than the reader's read time.
+// The threads of a document that have a message by another actor (including
+// the reader's own agent when reading in the web UI, or the human when reading
+// as an agent), newer than the reader's read time.
 func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCommentThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUnreadCommentThreads, arg.PrincipalType, arg.PrincipalID, arg.DocumentID)
+	rows, err := q.db.Query(ctx, listUnreadCommentThreads,
+		arg.ReaderIsAgent,
+		arg.PrincipalType,
+		arg.PrincipalID,
+		arg.DocumentID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +64,36 @@ func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCo
 		return nil, err
 	}
 	return items, nil
+}
+
+const markCommentThreadAgentRead = `-- name: MarkCommentThreadAgentRead :execrows
+INSERT INTO comment_agent_reads(thread_id, principal_type, principal_id)
+SELECT c.id, $1, $2
+FROM comments c
+WHERE c.id = $3 AND c.document_id = $4 AND c.parent_comment_id IS NULL
+ON CONFLICT (thread_id, principal_type, principal_id) DO UPDATE SET read_at = now()
+`
+
+type MarkCommentThreadAgentReadParams struct {
+	PrincipalType string
+	PrincipalID   string
+	ThreadID      string
+	DocumentID    string
+}
+
+// Tracks agent read marks separately from human web-UI reads without altering
+// comment_reads's primary key.
+func (q *Queries) MarkCommentThreadAgentRead(ctx context.Context, arg MarkCommentThreadAgentReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markCommentThreadAgentRead,
+		arg.PrincipalType,
+		arg.PrincipalID,
+		arg.ThreadID,
+		arg.DocumentID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markCommentThreadRead = `-- name: MarkCommentThreadRead :execrows

@@ -64,10 +64,13 @@ type meResponse struct {
 	ServiceAccount *meServiceAccount `json:"service_account,omitempty"`
 }
 
-// principalRef identifies a principal by type and ID only.
+// principalRef identifies a principal by type, ID, and optional agent actor metadata.
 type principalRef struct {
-	Type auth.PrincipalType `json:"type"`
-	ID   string             `json:"id"`
+	Type      auth.PrincipalType `json:"type"`
+	ID        string             `json:"id"`
+	Agent     bool               `json:"agent,omitempty"`
+	Via       auth.ActorVia      `json:"via,omitempty"`
+	AgentName string             `json:"agent_name,omitempty"`
 }
 
 type meServiceAccount struct {
@@ -580,7 +583,8 @@ func (h handlers) commitTXT(c *gin.Context) {
 // @Router /v1/me [get]
 func (h handlers) me(c *gin.Context) {
 	p := current(c)
-	out := meResponse{Principal: principalRef{Type: p.Type, ID: p.ID}}
+	norm := p.NormalizeActor()
+	out := meResponse{Principal: principalRef{Type: norm.Type, ID: norm.ID, Agent: norm.Agent, Via: norm.Via, AgentName: norm.AgentName}}
 	if p.Type == auth.PrincipalUser {
 		user := userJSON(*p)
 		out.User = &user

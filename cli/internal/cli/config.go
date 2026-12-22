@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -46,11 +47,12 @@ type Base struct {
 }
 
 // Review is what the CLI knows of the review of a document: the messages
-// that it wrote, which are not feedback, and the time up to which wait gave
-// the feedback.
+// that it wrote (legacy fallback), the time up to which wait gave feedback,
+// and the document event revision cursor to resume push streams without gaps.
 type Review struct {
-	Mine  []string  `json:"mine,omitempty"`
-	Since time.Time `json:"since,omitzero"`
+	Mine         []string  `json:"mine,omitempty"`
+	Since        time.Time `json:"since,omitzero"`
+	LastRevision int64     `json:"last_revision,omitempty"`
 }
 
 func configBase() string {
@@ -92,16 +94,57 @@ func currentContextE(g *globals) (string, *Context, Config, error) {
 	return name, cx, cfg, nil
 }
 
+var configMu sync.Mutex
+
+func withConfigLock(fn func() error) error {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return fn()
+}
+
 func saveConfig(c Config) error {
 	p := configPath()
-	if err := os.MkdirAll(filepath.Dir(p), configDirPerm); err != nil {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, configDirPerm); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, b, configFilePerm)
+	// Respect an explicitly read-only config file before atomic replacement.
+	//nolint:gosec // G304: p is the user's own slashdocs config path.
+	if f, err := os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+		_ = f.Close()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	// Write atomically via temp file + rename so concurrent watch / --exec CLI
+	// invocations never observe a truncated config.json.
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Chmod(configFilePerm); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, p); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // serverOr returns the context's server, or fallback when the context is nil.
@@ -148,32 +191,34 @@ func currentContextFrom(g *globals, cfg Config) (string, *Context, Config) {
 // credential, and keeps it active. A context that the user already has for
 // newServer wins, and the old one is removed.
 func moveContext(oldServer, newServer string) error {
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
-	oldName, newName := ctxName(oldServer), ctxName(newServer)
-	cx := cfg.Contexts[oldName]
-	if cx == nil || oldName == newName {
-		return nil
-	}
-	delete(cfg.Contexts, oldName)
-	if cfg.ActiveContext == oldName {
-		cfg.ActiveContext = newName
-	}
-	tok := credentialToken(oldName, cx.Credential)
-	deleteCredentialToken(oldName, cx.Credential)
-	if cfg.Contexts[newName] == nil {
-		cx.Server = normalizeServer(newServer)
-		if tok != "" {
-			cred := maps.Clone(cx.Credential)
-			delete(cred, "token_ref")
-			cred["token"] = tok
-			cx.Credential = storeCredentialToken(newName, cred)
+	return withConfigLock(func() error {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
 		}
-		cfg.Contexts[newName] = cx
-	}
-	return saveConfig(cfg)
+		oldName, newName := ctxName(oldServer), ctxName(newServer)
+		cx := cfg.Contexts[oldName]
+		if cx == nil || oldName == newName {
+			return nil
+		}
+		delete(cfg.Contexts, oldName)
+		if cfg.ActiveContext == oldName {
+			cfg.ActiveContext = newName
+		}
+		tok := credentialToken(oldName, cx.Credential)
+		deleteCredentialToken(oldName, cx.Credential)
+		if cfg.Contexts[newName] == nil {
+			cx.Server = normalizeServer(newServer)
+			if tok != "" {
+				cred := maps.Clone(cx.Credential)
+				delete(cred, "token_ref")
+				cred["token"] = tok
+				cx.Credential = storeCredentialToken(newName, cred)
+			}
+			cfg.Contexts[newName] = cx
+		}
+		return saveConfig(cfg)
+	})
 }
 
 const keychainService = cliName

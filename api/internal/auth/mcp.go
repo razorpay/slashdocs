@@ -57,13 +57,19 @@ func (a MCPAuthenticator) Authenticate(r *http.Request) (*Principal, error) {
 			}
 			return nil, err
 		}
+		p = p.WithActor(ViaMCP, r.Header.Get(AgentNameHeader))
 		return &p, nil
 
 	case strings.HasPrefix(token, ServiceAccountPrefix), strings.HasPrefix(token, legacyServiceAccountPrefix):
 		if a.ServiceTokens == nil {
 			return nil, ErrUnauthorized
 		}
-		return a.ServiceTokens.Authenticate(r)
+		p, err := a.ServiceTokens.Authenticate(r)
+		if err != nil || p == nil {
+			return p, err
+		}
+		marked := p.WithActor(ViaMCP, r.Header.Get(AgentNameHeader))
+		return &marked, nil
 
 	default:
 		// CLI credentials are intentionally not accepted here. The CLI remains an

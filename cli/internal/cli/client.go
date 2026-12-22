@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -60,10 +61,21 @@ func localhostAddr(addr string) string {
 var (
 	// apiHTTPClient serves user-initiated API calls.
 	apiHTTPClient = newHTTPClient(30 * time.Second)
+	// streamHTTPClient serves long-lived WebSocket/SSE document streams with no
+	// overall request timeout so reconnects reuse one pooled transport.
+	streamHTTPClient = newStreamHTTPClient()
 	// updateHTTPClient serves the best-effort update check that runs after
 	// commands; it stays short so it never noticeably delays the CLI.
 	updateHTTPClient = newHTTPClient(5 * time.Second)
 )
+
+func newStreamHTTPClient() *http.Client {
+	c := newHTTPClient(0)
+	if tr, ok := c.Transport.(*http.Transport); ok && tr != nil {
+		tr.ResponseHeaderTimeout = 15 * time.Second
+	}
+	return c
+}
 
 // keepCredentialsOnMove follows redirects like the default policy. A server
 // that moved permanently keeps the caller's credentials: Go removes them on a
@@ -88,20 +100,28 @@ func movedPermanently(req *http.Request) bool {
 
 // Client is a thin HTTP transport for the slashdocs API.
 type Client struct {
-	Base, Token string
-	HTTP        *http.Client
+	mu                     sync.RWMutex
+	Base, Token, AgentName string
+	HTTP                   *http.Client
 	// saved is true when Base comes from the saved config, which the client
 	// updates when the server moves.
 	saved bool
+}
+
+func (c *Client) baseURL() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.Base
 }
 
 // client builds a Client from flags, environment, and the active config context.
 func client(g *globals) (*Client, error) {
 	srv := first(g.server, env("SLASHDOCS_SERVER"))
 	tok := first(g.token, env("SLASHDOCS_TOKEN"))
+	agentName := first(g.agentName, env("SLASHDOCS_AGENT_NAME"))
 	if g.local {
 		// slashdocs local needs no token, so no token goes to it.
-		return &Client{Base: srv, HTTP: apiHTTPClient}, nil
+		return &Client{Base: srv, AgentName: agentName, HTTP: apiHTTPClient}, nil
 	}
 	cfg, err := loadConfig()
 	if err != nil {
@@ -122,7 +142,7 @@ func client(g *globals) (*Client, error) {
 			tok = credentialToken(ctxName(srv), c.Credential)
 		}
 	}
-	return &Client{Base: normalizeServer(srv), Token: tok, HTTP: apiHTTPClient, saved: saved}, nil
+	return &Client{Base: normalizeServer(srv), Token: tok, AgentName: agentName, HTTP: apiHTTPClient, saved: saved}, nil
 }
 
 // APIError represents a non-2xx response from the API. Details are the
@@ -162,18 +182,38 @@ func scalarDetails(details map[string]any) string {
 }
 
 func (c *Client) do(method, path string, body io.Reader, ct string) ([]byte, error) {
-	b, _, err := c.doResponse(method, path, body, ct)
+	b, _, err := c.doResponseContext(context.Background(), method, path, body, ct)
 	return b, err
+}
+
+func (c *Client) doContext(ctx context.Context, method, path string, body io.Reader, ct string) ([]byte, error) {
+	b, _, err := c.doResponseContext(ctx, method, path, body, ct)
+	return b, err
+}
+
+func (c *Client) doJSONContext(ctx context.Context, method, path string, v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return c.doContext(ctx, method, path, bytes.NewReader(b), "application/json")
 }
 
 // doResponse is do for a caller that also reads the response headers.
 func (c *Client) doResponse(method, path string, body io.Reader, ct string) ([]byte, http.Header, error) {
-	req, err := http.NewRequest(method, c.Base+path, body)
+	return c.doResponseContext(context.Background(), method, path, body, ct)
+}
+
+func (c *Client) doResponseContext(ctx context.Context, method, path string, body io.Reader, ct string) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL()+path, body)
 	if err != nil {
 		return nil, nil, err
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.AgentName != "" {
+		req.Header.Set("X-Slashdocs-Agent-Name", c.AgentName)
 	}
 	if ct != "" {
 		req.Header.Set("Content-Type", ct)
@@ -214,6 +254,8 @@ func (c *Client) doResponse(method, path string, body io.Reader, ct string) ([]b
 // followMove saves the new server origin after the saved server answered with
 // a permanent redirect to another origin, so later commands go there directly.
 func (c *Client) followMove(final *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	base, err := url.Parse(c.Base)
 	if !c.saved || err != nil || !movedPermanently(final) || final.URL.Host == base.Host {
 		return

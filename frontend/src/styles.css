@@ -48,6 +48,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --radius-xl: 20px;
 
   --color-bg: #ffffff;
   --color-chrome: #f7f7f7;
@@ -61,6 +62,7 @@
   --color-fg-muted: #616d75;
   --color-accent: #1364f1;
   --color-accent-strong: #0e54cd;
+  --color-accent-text: #0e54cd;
   --color-accent-fg: #ffffff;
   --color-accent-muted: #eaf1fe;
   --color-danger: #d01e11;
@@ -83,6 +85,7 @@
   --color-fg-muted: #aeb0b2;
   --color-accent: #4287ff;
   --color-accent-strong: #1364f1;
+  --color-accent-text: #7cb0ff;
   --color-accent-fg: #ffffff;
   --color-accent-muted: #192d50;
   --color-danger: #e86559;

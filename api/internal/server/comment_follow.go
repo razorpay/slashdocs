@@ -45,7 +45,7 @@ func (h handlers) followNow(ctx context.Context, docID string, by auth.Principal
 		return
 	}
 	for _, threadID := range moved {
-		h.announceThreadOf(ctx, docID, threadID, by)
+		h.announceThreadOf(ctx, docID, threadID, "moved", threadID, by)
 	}
 }
 

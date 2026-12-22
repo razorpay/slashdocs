@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bot,
   Check,
@@ -29,7 +30,9 @@ import { useSignOut } from "@/lib/auth-state";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { useAccessRequests, useInbox, useMe } from "@/lib/hooks";
 import { useTheme } from "@/lib/theme";
-import { principalColor, principalLabel } from "@/lib/principals";
+import { principalColor, shortActorLabel } from "@/lib/principals";
+import { PersonAvatar } from "@/pages/doc-comment-parts";
+import { queryKeys } from "@/lib/queryKeys";
 import type { Principal } from "@/api";
 import { cn } from "@/lib/cn";
 
@@ -74,7 +77,7 @@ export function GetStarted() {
   );
 }
 
-// InboxRow is one thing that waits on the reader, by the person it is from.
+// InboxRow is one thing that waits on the reader, by the person (or agent) it is from.
 function InboxRow({
   from,
   title,
@@ -88,11 +91,10 @@ function InboxRow({
 }) {
   return (
     <DropdownItem onSelect={onSelect}>
-      <Avatar
+      <PersonAvatar
+        who={from}
         size={24}
-        src={from.picture_url}
-        name={principalLabel(from)}
-        color={principalColor(from)}
+        ringClassName="ring-[var(--color-surface)] group-data-[highlighted]:ring-[var(--color-highlight)]"
       />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{title}</span>
@@ -111,6 +113,11 @@ function InboxRow({
 // list.
 export function InboxMenu() {
   const nav = useNavigate();
+  // Subscribe reactively to cached viewer identity without triggering an extra fetch.
+  const self = useQuery<{ principal?: Principal }>({
+    queryKey: queryKeys.me(),
+    enabled: false,
+  }).data?.principal;
   const inbox = useInbox();
   const requests = useAccessRequests();
   const queries = [inbox, requests];
@@ -173,7 +180,10 @@ export function InboxMenu() {
             from={a.from}
             title={a.document_title}
             detail={
-              <RelativeTime iso={a.at} prefix={`${principalLabel(a.from)} asked`} />
+              <RelativeTime
+                iso={a.at}
+                prefix={`${shortActorLabel(a.from, self)} asked`}
+              />
             }
             onSelect={() => nav(`/app/d/${a.document_id}?approvals=1`)}
           />
@@ -185,7 +195,7 @@ export function InboxMenu() {
             from={t.from}
             title={
               <>
-                <span className="font-medium">{principalLabel(t.from)}</span> on{" "}
+                <span className="font-medium">{shortActorLabel(t.from, self)}</span> on{" "}
                 {t.document_title}
               </>
             }
@@ -200,8 +210,10 @@ export function InboxMenu() {
             from={r.requester}
             title={
               <>
-                <span className="font-medium">{principalLabel(r.requester)}</span> asks
-                for {r.document_title}
+                <span className="font-medium">
+                  {shortActorLabel(r.requester, self)}
+                </span>{" "}
+                asks for {r.document_title}
               </>
             }
             detail={<RelativeTime iso={r.requested_at} prefix="Asked" />}

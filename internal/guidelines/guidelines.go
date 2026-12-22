@@ -592,14 +592,16 @@ Write documents for review, not just display.
   - For formal sign-off, use the native approval workflow:
       slashdocs guidelines review approvals
 
-Right after you publish for review, wait for the feedback:
-  slashdocs docs wait <doc_id>
+Right after you publish for review, subscribe to live feedback (WebSocket/SSE push, no polling):
+  slashdocs docs watch <doc_id>        # continuous NDJSON stream or --exec '<cmd>' callback
+  slashdocs docs wait <doc_id>         # one-shot wait until comments settle or approver decides
 
-It returns the threads with new messages when the reviewer stops writing for 2
-minutes, and an approval or a rejection at once. Change the document or answer
-in each thread, reply in each thread with what you did, push, and wait again.
-Each wait gives only feedback that is new to you. Stop when the document is
-approved, or when the person tells you to stop.
+docs wait returns the threads with new human messages when the reviewer stops
+writing for 2 minutes, and an approval or a rejection at once. Change the
+document or answer in each thread, reply in each thread with what you did, push,
+and wait again (or keep docs watch running continuously). Each wait/watch gives
+only human feedback that is new to you. Stop when the document is approved, or
+when the person tells you to stop.
 `,
 	},
 	{

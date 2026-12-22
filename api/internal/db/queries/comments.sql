@@ -1,15 +1,15 @@
 -- name: InsertComment :one
-INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,root_comment_id,anchor_seq)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'open',$1,sqlc.narg(anchor_seq))
+INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,root_comment_id,anchor_seq)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'open',$1,sqlc.narg(anchor_seq))
 RETURNING created_at;
 
 -- name: InsertCommentReply :one
-INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,'','{}'::jsonb,'open',$9,$10)
+INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'','{}'::jsonb,'open',$11,$12)
 RETURNING created_at;
 
 -- name: ListComments :many
-SELECT id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id,created_at,resolved_at,edited
+SELECT id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id,created_at,resolved_at,edited
 FROM comments c WHERE c.document_id= @document_id AND (@status::text='' OR c.root_comment_id IN (SELECT thread.id FROM comments thread WHERE thread.status= @status)) AND (@version_id::text='' OR created_on_version_id= @version_id) AND (@thread_id::text='' OR c.root_comment_id= @thread_id) ORDER BY created_at, id;
 
 -- name: InsertCommentMention :exec
@@ -87,18 +87,18 @@ UPDATE comments SET anchor_json=$1, selected_text=$2 WHERE id=$3;
 DELETE FROM comments WHERE id=$1;
 
 -- name: GetComment :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1;
 
 -- name: GetCommentForReply :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1
 FOR KEY SHARE;
 
 -- name: GetCommentForUpdate :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1
 FOR UPDATE;

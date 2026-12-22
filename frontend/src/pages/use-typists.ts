@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentEvent, Principal } from "@/api";
-import { samePrincipal } from "@/lib/principals";
+import { sameActor } from "@/lib/principals";
 
 // The server takes no approval while another person typed in the document
 // in this time.
@@ -28,9 +28,7 @@ export function useTypists(reader?: Principal, shown?: number) {
     if (!typed) return;
     const at = Date.now();
     setTyped((list) => [
-      ...list.filter(
-        ({ who }) => !authors.some((author) => samePrincipal(author, who)),
-      ),
+      ...list.filter(({ who }) => !authors.some((author) => sameActor(author, who))),
       ...authors.map((who) => ({ who, at })),
     ]);
   }, []);
@@ -39,7 +37,7 @@ export function useTypists(reader?: Principal, shown?: number) {
     if (!known.length) return undefined;
     const authors = known.flatMap(([, authors]) => authors);
     return authors.filter(
-      (who, i) => authors.findIndex((p) => samePrincipal(p, who)) === i,
+      (who, i) => authors.findIndex((p) => sameActor(p, who)) === i,
     );
   }, []);
   useEffect(() => {
@@ -56,7 +54,7 @@ export function useTypists(reader?: Principal, shown?: number) {
     return () => window.clearTimeout(timer);
   }, [typed]);
   const typists = useMemo(
-    () => typed.flatMap(({ who }) => (samePrincipal(who, reader) ? [] : [who])),
+    () => typed.flatMap(({ who }) => (sameActor(who, reader) ? [] : [who])),
     [typed, reader],
   );
   return { typists, hear, madeBy };

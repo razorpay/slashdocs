@@ -2981,9 +2981,32 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "auth.ActorVia": {
+            "type": "string",
+            "enum": [
+                "",
+                "cli",
+                "mcp",
+                "service_account"
+            ],
+            "x-enum-varnames": [
+                "ViaWeb",
+                "ViaCLI",
+                "ViaMCP",
+                "ViaServiceAccount"
+            ]
+        },
         "auth.Principal": {
             "type": "object",
             "properties": {
+                "agent": {
+                    "description": "Agent is true when the action was performed by an agent (via MCP, CLI,\nor a service account) rather than directly by a person in the web UI.",
+                    "type": "boolean"
+                },
+                "agent_name": {
+                    "description": "AgentName optionally names the agent client (e.g. \"Claude Code\") acting\non behalf of the principal.",
+                    "type": "string"
+                },
                 "email": {
                     "type": "string"
                 },
@@ -2998,6 +3021,14 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/auth.PrincipalType"
+                },
+                "via": {
+                    "description": "Via names the agent transport (\"mcp\", \"cli\", or \"service_account\").\nEmpty for direct human actions in the web UI.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/auth.ActorVia"
+                        }
+                    ]
                 }
             }
         },
@@ -4553,17 +4584,32 @@ const docTemplate = `{
         "server.principalRef": {
             "type": "object",
             "properties": {
+                "agent": {
+                    "type": "boolean"
+                },
+                "agent_name": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
                 "type": {
                     "$ref": "#/definitions/auth.PrincipalType"
+                },
+                "via": {
+                    "$ref": "#/definitions/auth.ActorVia"
                 }
             }
         },
         "server.principalResponse": {
             "type": "object",
             "properties": {
+                "agent": {
+                    "type": "boolean"
+                },
+                "agent_name": {
+                    "type": "string"
+                },
                 "email": {
                     "type": "string"
                 },
@@ -4578,6 +4624,9 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/auth.PrincipalType"
+                },
+                "via": {
+                    "$ref": "#/definitions/auth.ActorVia"
                 }
             }
         },

@@ -497,7 +497,8 @@ func (m *move) writable() error {
 // before. A version that typing opens goes on with the sitting that a push
 // cut a short time before.
 func open(ctx context.Context, q *dbsqlc.Queries, doc *live, id string, author auth.Principal, typed bool) error {
-	if err := q.InsertOpenVersion(ctx, dbsqlc.InsertOpenVersionParams{ID: id, ParentVersionID: doc.version.ID, CreatedByType: string(author.Type), CreatedByID: author.ID, Seq: doc.seq}); err != nil {
+	author = author.NormalizeActor()
+	if err := q.InsertOpenVersion(ctx, dbsqlc.InsertOpenVersionParams{ID: id, ParentVersionID: doc.version.ID, CreatedByType: string(author.Type), CreatedByID: author.ID, CreatedByVia: string(author.EffectiveVia()), CreatedByAgentName: author.AgentName, Seq: doc.seq}); err != nil {
 		return err
 	}
 	if typed {
@@ -552,17 +553,18 @@ func write(ctx context.Context, q *dbsqlc.Queries, doc *live, op operation) (liv
 			return liveState{}, err
 		}
 	}
+	op.author = op.author.NormalizeActor()
 	doc.seq++
 	state := liveState{versionID: doc.version.ID, seq: doc.seq, source: op.source, sum: crc32.ChecksumIEEE(op.source), valid: true}
 	if err := q.InsertOperation(ctx, dbsqlc.InsertOperationParams{
 		DocumentID: doc.id, Seq: doc.seq, VersionID: doc.version.ID,
-		AuthorType: string(op.author.Type), AuthorID: op.author.ID,
+		AuthorType: string(op.author.Type), AuthorID: op.author.ID, AuthorVia: string(op.author.EffectiveVia()),
 		ClientOpID: pgtype.Text{String: op.clientOpID, Valid: op.clientOpID != ""},
 		Typed:      op.typed, Summary: validText(op.summary), Replacements: applied, Sum: state.sum,
 	}); err != nil {
 		return liveState{}, err
 	}
-	if err := q.InsertVersionAuthor(ctx, dbsqlc.InsertVersionAuthorParams{VersionID: doc.version.ID, AuthorType: string(op.author.Type), AuthorID: op.author.ID}); err != nil {
+	if err := q.InsertVersionAuthor(ctx, dbsqlc.InsertVersionAuthorParams{VersionID: doc.version.ID, AuthorType: string(op.author.Type), AuthorID: op.author.ID, AuthorVia: string(op.author.EffectiveVia()), AuthorIsAgent: op.author.IsAgent()}); err != nil {
 		return liveState{}, err
 	}
 	return state, q.SetDocumentSeq(ctx, dbsqlc.SetDocumentSeqParams{Seq: doc.seq, ID: doc.id})
@@ -1026,7 +1028,7 @@ func (s *Store) ChangesAfter(ctx context.Context, documentID string, after int64
 	}
 	out.Authors = make([]auth.Principal, 0, len(authors))
 	for _, r := range authors {
-		out.Authors = append(out.Authors, auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName, PictureURL: r.AuthorPictureUrl})
+		out.Authors = append(out.Authors, auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName, PictureURL: r.AuthorPictureUrl}.WithActor(auth.ActorVia(r.AuthorVia), ""))
 		out.Typed = out.Typed && r.Typed
 	}
 	return out, nil
@@ -1101,7 +1103,7 @@ func (s *Store) sealIdleVersion(ctx context.Context, skipped []string) (string, 
 		if quiet, err = stillIdle(ctx, q, doc, seen, idle.VersionID); err != nil || !quiet {
 			return idle.DocumentID, false, err
 		}
-		creator := auth.Principal{Type: auth.PrincipalType(doc.version.CreatedByType), ID: doc.version.CreatedByID}
+		creator := auth.Principal{Type: auth.PrincipalType(doc.version.CreatedByType), ID: doc.version.CreatedByID}.WithActor(auth.ActorVia(doc.version.CreatedByVia), doc.version.CreatedByAgentName)
 		err = s.seal(ctx, q, &doc, &ready, creator)
 	}
 	if err != nil {
@@ -1235,6 +1237,7 @@ func (s *Store) save(ctx context.Context, documentID, baseVersionID string, base
 	}
 	s.states.put(documentID, next)
 	s.forget(ctx, closed, made)
+	author = author.NormalizeActor()
 	created := pgTimeRFC3339(doc.version.CreatedAt)
 	return repo.Version{
 		ID: doc.version.ID, Number: int(doc.version.Number), DocumentID: documentID, CreatedBy: author,

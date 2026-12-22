@@ -57,6 +57,32 @@ func registerMCPDocumentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	registerMCPDocumentAccessTools(server, api)
 }
 
+func (a mcpAPIAdapter) createDocumentTool(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	title, invalid := mcpRequired(request, "title")
+	if invalid != nil {
+		return invalid, nil
+	}
+	html, invalid := mcpRequired(request, "html")
+	if invalid != nil {
+		return invalid, nil
+	}
+	fields := mcpAllowSecrets(request, map[string]string{"title": title, "folder_id": request.GetString("folder_id", ""), "format": request.GetString("format", "")})
+	response, err := a.multipartResponse(ctx, "/v1/documents", fields, html, nil, a.handlers.createDocument)
+	if err != nil || response.status != http.StatusCreated {
+		return a.result(response, err, false)
+	}
+	res, err := a.finishDocumentCreate(response)
+	if err != nil || res == nil || res.IsError {
+		return res, err
+	}
+	if payload, ok := res.StructuredContent.(map[string]any); ok {
+		if id, _ := payload["id"].(string); id != "" {
+			return a.withDocumentCursor(ctx, id, res), nil
+		}
+	}
+	return res, nil
+}
+
 func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 	server.AddTool(mcp.NewTool("list_documents", readOnlyOptions(
 		mcp.WithDescription("List documents visible to the caller, or search their titles and text. Documents with the words in the title come first, then the latest. The result is one page: has_more is true when more documents follow, and offset gets the next page."),
@@ -88,7 +114,9 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 		if invalid != nil {
 			return invalid, nil
 		}
-		return api.get(ctx, "/v1/documents/"+id, mcpParams("id", id), api.handlers.getDocument)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, id)
+		res, err := api.get(ctx, "/v1/documents/"+id, mcpParams("id", id), api.handlers.getDocument)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 
 	server.AddTool(mcp.NewTool("create_document", mutationOptions(false, false,
@@ -98,22 +126,7 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 		mcp.WithString("format", mcp.Description("The format of the source, for good: html (the default), markdown (GitHub Flavored, with math, Mermaid and alerts), mdx, text, csv, tsv, notebook (Jupyter), or a programming language such as python, which shows as highlighted code.")),
 		mcp.WithString("folder_id", mcp.Description("Optional folder ID (fld_…) for the document. Requires editor on the folder. The default is the workspace root.")),
 		mcpForce(),
-	)...), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		title, invalid := mcpRequired(request, "title")
-		if invalid != nil {
-			return invalid, nil
-		}
-		html, invalid := mcpRequired(request, "html")
-		if invalid != nil {
-			return invalid, nil
-		}
-		fields := mcpAllowSecrets(request, map[string]string{"title": title, "folder_id": request.GetString("folder_id", ""), "format": request.GetString("format", "")})
-		response, err := api.multipartResponse(ctx, "/v1/documents", fields, html, nil, api.handlers.createDocument)
-		if err != nil || response.status != http.StatusCreated {
-			return api.result(response, err, false)
-		}
-		return api.finishDocumentCreate(response)
-	})
+	)...), api.createDocumentTool)
 
 	server.AddTool(mcp.NewTool("rename_document", mutationOptions(true, true,
 		mcp.WithDescription("Rename a document without changing its HTML or access grants."),
@@ -322,7 +335,9 @@ func registerMCPVersionTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		fields := mcpAllowSecrets(request, map[string]string{"base_version_id": base, "base_seq": strconv.Itoa(seq), "change_summary": request.GetString("change_summary", "")})
-		return api.multipart(ctx, "/v1/documents/"+doc+"/versions", fields, html, mcpParams("id", doc), api.handlers.createVersion)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.multipart(ctx, "/v1/documents/"+doc+"/versions", fields, html, mcpParams("id", doc), api.handlers.createVersion)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 }
 
@@ -355,7 +370,9 @@ func registerMCPEditTool(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if summary := request.GetString("change_summary", ""); summary != "" {
 			payload["change_summary"] = summary
 		}
-		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/edits", payload, mcpParams("id", doc), api.handlers.editDocument)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/edits", payload, mcpParams("id", doc), api.handlers.editDocument)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 }
 
@@ -402,7 +419,9 @@ func registerMCPCommentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if len(values) > 0 {
 			target += "?" + values.Encode()
 		}
-		return api.get(ctx, target, mcpParams("id", doc), api.handlers.listComments)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.get(ctx, target, mcpParams("id", doc), api.handlers.listComments)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 
 	server.AddTool(mcp.NewTool("create_comment", mutationOptions(false, false,
@@ -432,7 +451,9 @@ func registerMCPCommentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		payload := map[string]any{"version_id": version, "body": body, "anchor": map[string]any{
 			"quote": quote, "prefix": request.GetString("prefix", ""), "suffix": request.GetString("suffix", ""),
 		}}
-		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments", payload, mcpParams("id", doc), api.handlers.createComment)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments", payload, mcpParams("id", doc), api.handlers.createComment)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 
 	server.AddTool(mcp.NewTool("reply_comment", mutationOptions(false, false,
@@ -444,7 +465,9 @@ func registerMCPCommentTools(server *mcpserver.MCPServer, api mcpAPIAdapter) {
 		if invalid != nil {
 			return invalid, nil
 		}
-		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments/"+comment+"/replies", map[string]any{"body": body}, mcpParams("id", doc, "comment_id", comment), api.handlers.createCommentReply)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments/"+comment+"/replies", map[string]any{"body": body}, mcpParams("id", doc, "comment_id", comment), api.handlers.createCommentReply)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 
 }
@@ -490,7 +513,9 @@ func registerMCPPointCommentTool(server *mcpserver.MCPServer, api mcpAPIAdapter)
 			"quote": request.GetString("quote", ""),
 			"point": map[string]any{"target": target, "label": request.GetString("label", ""), "x": x, "y": y},
 		}}
-		return api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments", payload, mcpParams("id", doc), api.handlers.createComment)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.json(ctx, http.MethodPost, "/v1/documents/"+doc+"/comments", payload, mcpParams("id", doc), api.handlers.createComment)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 }
 
@@ -515,7 +540,9 @@ func registerMCPCommentMutationTools(server *mcpserver.MCPServer, api mcpAPIAdap
 		if len(payload) == 0 {
 			return mcp.NewToolResultError("pass body and/or status"), nil
 		}
-		return api.json(ctx, http.MethodPatch, "/v1/documents/"+doc+"/comments/"+comment, payload, mcpParams("id", doc, "comment_id", comment), api.handlers.patchComment)
+		revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+		res, err := api.json(ctx, http.MethodPatch, "/v1/documents/"+doc+"/comments/"+comment, payload, mcpParams("id", doc, "comment_id", comment), api.handlers.patchComment)
+		return api.attachDocumentCursor(res, revBefore, hasRev), err
 	})
 
 	server.AddTool(mcp.NewTool("delete_comment", mutationOptions(true, true,
@@ -541,7 +568,9 @@ func registerMCPCommentMutationTools(server *mcpserver.MCPServer, api mcpAPIAdap
 			if invalid != nil {
 				return invalid, nil
 			}
-			return api.json(ctx, http.MethodPatch, "/v1/documents/"+doc+"/comments/"+comment, map[string]any{"status": definition.status}, mcpParams("id", doc, "comment_id", comment), api.handlers.patchComment)
+			revBefore, hasRev := api.captureDocumentCursor(ctx, doc)
+			res, err := api.json(ctx, http.MethodPatch, "/v1/documents/"+doc+"/comments/"+comment, map[string]any{"status": definition.status}, mcpParams("id", doc, "comment_id", comment), api.handlers.patchComment)
+			return api.attachDocumentCursor(res, revBefore, hasRev), err
 		})
 	}
 

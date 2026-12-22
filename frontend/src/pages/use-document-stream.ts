@@ -14,7 +14,13 @@ import {
 import { queryKeys } from "@/lib/queryKeys";
 import type { Replacement } from "@/lib/source-edits";
 import { createCursorBatch } from "@/lib/live-cursors";
-import { principalColor, principalLabel, samePrincipal } from "@/lib/principals";
+import {
+  isAgent,
+  principalColor,
+  principalLabel,
+  sameActor,
+  samePrincipal,
+} from "@/lib/principals";
 import type { RemoteCursor } from "../../bridge/cursors";
 import { randomId } from "@/lib/uuid";
 import { noticeBuild } from "@/lib/build";
@@ -44,6 +50,16 @@ export type Viewer = {
   principal: Principal;
   version?: string;
   anchor?: Partial<Anchor>;
+  agentStatus?: "watching" | "working";
+  threadId?: string;
+  seenAt: number;
+};
+
+export type LiveAgent = {
+  session: string;
+  principal: Principal;
+  status: "watching" | "working";
+  threadId?: string;
   seenAt: number;
 };
 
@@ -188,6 +204,14 @@ export function useDocumentStream({
     cursorListeners.current.forEach((listener) => listener(cursor));
   }, []);
 
+  // Reset presence & cursors immediately when switching documents or disabling
+  // the stream so another document's live agents/viewers never bleed across.
+  useEffect(() => {
+    knownSessions.current.clear();
+    cursors.current.clear();
+    setSessions(new Map());
+  }, [docId, enabled]);
+
   const send = useDocumentEvents(
     docId,
     {
@@ -238,6 +262,8 @@ export function useDocumentStream({
               principal: { ...viewer, picture_url: presence.picture_url },
               version: presence.version,
               anchor: presence.anchor,
+              agentStatus: presence.agent_status,
+              threadId: presence.thread_id,
               seenAt: Date.now(),
             });
           return next;
@@ -249,7 +275,7 @@ export function useDocumentStream({
         const last = data?.points?.at(-1);
         if (!data || !last || data.session === session || !viewer) return;
         // This reader's other tab shows no cursor, only the block it edits.
-        const own = samePrincipal(viewer, principal);
+        const own = sameActor(viewer, principal);
         const cursor = {
           session: data.session,
           name: principalLabel(viewer),
@@ -374,10 +400,11 @@ export function useDocumentStream({
     };
   }, []);
 
-  // One avatar per person, at their most recently active tab.
+  // One avatar per human person, at their most recently active tab.
   const viewers = useMemo(() => {
     const byPrincipal = new Map<string, Viewer>();
     for (const viewer of sessions.values()) {
+      if (isAgent(viewer.principal)) continue;
       if (samePrincipal(viewer.principal, principal)) continue;
       const key = `${viewer.principal.type}:${viewer.principal.id}`;
       if ((byPrincipal.get(key)?.seenAt ?? 0) <= viewer.seenAt) {
@@ -387,8 +414,30 @@ export function useDocumentStream({
     return [...byPrincipal.values()];
   }, [sessions, principal]);
 
+  // Connected agents watching or working on this document (including the
+  // signed-in person's own agent via MCP or CLI).
+  const agents = useMemo(() => {
+    const list: LiveAgent[] = [];
+    for (const viewer of sessions.values()) {
+      if (!isAgent(viewer.principal)) continue;
+      list.push({
+        session: viewer.session,
+        principal: viewer.principal,
+        status: viewer.agentStatus === "working" ? "working" : "watching",
+        threadId: viewer.threadId,
+        seenAt: viewer.seenAt,
+      });
+    }
+    list.sort((a, b) => {
+      if (a.status !== b.status) return a.status === "working" ? -1 : 1;
+      return b.seenAt - a.seenAt;
+    });
+    return list;
+  }, [sessions]);
+
   return {
     viewers,
+    agents,
     subscribeKV,
     reportViewport,
     moveCursor,

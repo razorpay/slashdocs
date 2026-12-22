@@ -4,17 +4,89 @@ export function samePrincipal(a?: Principal, b?: Principal) {
   return !!a && !!b && a.type === b.type && a.id === b.id;
 }
 
+export function isAgent(p?: Principal): boolean {
+  if (!p) return false;
+  return (
+    p.agent === true ||
+    p.type === "service_account" ||
+    p.via === "cli" ||
+    p.via === "mcp" ||
+    p.via === "service_account"
+  );
+}
+
+// sameActor distinguishes a person acting in the browser from an agent acting
+// on their behalf via MCP or CLI.
+export function sameActor(a?: Principal, b?: Principal): boolean {
+  return samePrincipal(a, b) && isAgent(a) === isAgent(b);
+}
+
+export function actorViaLabel(p?: Principal): string | undefined {
+  if (!p) return undefined;
+  switch (p.via) {
+    case "mcp":
+      return "MCP";
+    case "cli":
+      return "CLI";
+    case "service_account":
+      return "Service account";
+    default:
+      return p.type === "service_account" ? "Service account" : undefined;
+  }
+}
+
 export function principalLabel(p?: Principal) {
   if (!p) return "Unknown owner";
-  if (p.name) return p.name;
-  if (p.email) return p.email;
+  if (p.name?.trim()) return p.name.trim();
+  if (p.email?.trim()) return p.email.trim();
   if (p.type === "service_account") return p.id || "Service account";
   return p.id || "Unknown owner";
 }
 
-// principalNames lists people by name, as in "Asha, Ravi, and Ana".
+// actorLabel names a person or their agent clearly in inline text contexts
+// (history, reactions, toasts).
+export function actorLabel(p?: Principal): string {
+  const base = principalLabel(p);
+  if (!p || !isAgent(p)) return base;
+  if (p.type === "service_account") return base;
+  if (p.agent_name?.trim()) return `${p.agent_name.trim()} (${base}’s agent)`;
+  return `${base}’s agent`;
+}
+
+// shortActorLabel returns a compact, personal label for tight single-line UI
+// slots (status banners, inbox rows, tooltips) so verbs and titles never clip.
+export function shortActorLabel(p?: Principal, self?: Principal): string {
+  if (!p) return "Unknown";
+  if (!isAgent(p)) return principalLabel(p);
+  if (p.type === "service_account") return principalLabel(p);
+  const first = principalLabel(p).split(/\s+/)[0] || principalLabel(p);
+  if (p.agent_name?.trim()) {
+    const name = p.agent_name.trim();
+    if (self && !samePrincipal(p, self)) return `${name} (${first}’s)`;
+    return name;
+  }
+  if (self && samePrincipal(p, self)) return "Your agent";
+  return `${first}’s agent`;
+}
+
+// agentTooltip describes an agent actor concisely for hover tooltips and
+// accessible descriptions, including the transport when known.
+export function agentTooltip(p?: Principal): string {
+  if (!p || !isAgent(p)) return principalLabel(p);
+  const via = actorViaLabel(p);
+  if (p.type === "service_account") {
+    return via ? `${principalLabel(p)} · ${via}` : principalLabel(p);
+  }
+  const owner = principalLabel(p);
+  const head = p.agent_name?.trim()
+    ? `${p.agent_name.trim()} (${owner}’s agent)`
+    : `${owner}’s agent`;
+  return via ? `${head} · via ${via}` : head;
+}
+
+// principalNames lists people (and agents) by name, as in "Asha, Ravi, and Ana".
 export function principalNames(people: Principal[]) {
-  return new Intl.ListFormat("en").format(people.map(principalLabel));
+  return new Intl.ListFormat("en").format(people.map(actorLabel));
 }
 
 // Ten hues, each at least 4.5:1 with white text, so initials stay readable

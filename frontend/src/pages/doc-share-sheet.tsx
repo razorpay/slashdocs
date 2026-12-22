@@ -840,7 +840,7 @@ function CopyLabel({
 // icon takes the place.
 function GrantAvatar({ principal }: { principal: Principal }) {
   if (principal.type !== "google_group")
-    return <PersonAvatar who={principal} size={24} />;
+    return <PersonAvatar who={principal} size={24} showAgentMark={false} />;
   return (
     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface-muted)] text-[var(--color-fg-muted)]">
       <UsersRound className="h-3.5 w-3.5" />
@@ -876,7 +876,7 @@ function AccessRequestRow({
   return (
     // On a narrow screen, the actions go under the name.
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
-      <PersonAvatar who={requester} size={24} />
+      <PersonAvatar who={requester} size={24} showAgentMark={false} />
       <div className="min-w-0 flex-1 basis-28">
         <div className="truncate font-medium">
           {requester.name || requester.email || requester.id}

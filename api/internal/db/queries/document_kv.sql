@@ -19,16 +19,23 @@ SELECT GREATEST(
 )::bigint;
 
 -- name: InsertDocumentKVEvent :exec
-INSERT INTO document_kv_events(document_id,revision,kind,changes,data,updated_by_type,updated_by_id,updated_by_email,updated_by_name)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);
+INSERT INTO document_kv_events(document_id,revision,kind,changes,data,updated_by_type,updated_by_id,updated_by_email,updated_by_name,updated_by_via,updated_by_agent_name)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11);
 
 -- name: NotifyDocumentKVEvent :exec
 SELECT pg_notify('slashdocs_kv_events', sqlc.arg(document_id)::text);
 
 -- name: ListDocumentKVEventsAfter :many
-SELECT document_id,revision,changes,updated_at,updated_by_type,updated_by_id,updated_by_email,updated_by_name,kind,data
+SELECT document_id,revision,changes,updated_at,updated_by_type,updated_by_id,updated_by_email,updated_by_name,kind,data,updated_by_via,updated_by_agent_name
 FROM document_kv_events
 WHERE document_id=$1 AND revision>$2
+ORDER BY revision
+LIMIT $3;
+
+-- name: ListDocumentNonPresenceEventsAfter :many
+SELECT document_id,revision,changes,updated_at,updated_by_type,updated_by_id,updated_by_email,updated_by_name,kind,data,updated_by_via,updated_by_agent_name
+FROM document_kv_events
+WHERE document_id=$1 AND revision>$2 AND kind <> 'presence'
 ORDER BY revision
 LIMIT $3;
 
@@ -59,7 +66,7 @@ SET value='null'::jsonb,
     deleted_at=now();
 
 -- name: ListRecentDocumentPresenceEvents :many
-SELECT document_id,revision,changes,updated_at,updated_by_type,updated_by_id,updated_by_email,updated_by_name,kind,data
+SELECT document_id,revision,changes,updated_at,updated_by_type,updated_by_id,updated_by_email,updated_by_name,kind,data,updated_by_via,updated_by_agent_name
 FROM document_kv_events
 WHERE document_id=$1 AND kind='presence' AND updated_at > now() - make_interval(secs => sqlc.arg(max_age_seconds)::int)
 ORDER BY revision;

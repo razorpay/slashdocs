@@ -25,7 +25,7 @@ import {
   type Document,
   type DocumentEvent,
 } from "@/api";
-import { principalLabel, samePrincipal } from "@/lib/principals";
+import { actorLabel, sameActor } from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { useDocumentRole, useMe, useMounted } from "@/lib/hooks";
 import { useSignInPath } from "@/lib/auth-state";
@@ -197,6 +197,8 @@ export function DocumentPage() {
   // when it is ready, and tells none while it loads, and in a preview.
   const [shownSeq, setShownSeq] = useState<number>();
   const [shareOpen, setShareOpen] = useState(searchParams.get("share") === "1");
+  const [connectAgentOpen, setConnectAgentOpen] = useState(false);
+  const openConnectAgent = useCallback(() => setConnectAgentOpen(true), []);
   const closeShare = useCallback(() => setShareOpen(false), []);
   const nav = useNavigate();
   const location = useLocation();
@@ -324,8 +326,8 @@ export function DocumentPage() {
       if (event.sealed) refreshLists();
       // The person who restored has their own toast, with Undo.
       const by = event.restored ? event.updated_by : undefined;
-      if (by && !samePrincipal(by, me.data?.principal))
-        toast.info(`${principalLabel(by)} restored an earlier state of this document.`);
+      if (by && !sameActor(by, me.data?.principal))
+        toast.info(`${actorLabel(by)} restored an earlier state of this document.`);
     },
   });
 
@@ -389,6 +391,7 @@ export function DocumentPage() {
       live={!previewing}
       html={html}
       holdUpdate={setUpdate}
+      openConnectAgent={openConnectAgent}
       bar={(controls) => (
         <DocBar
           {...controls}
@@ -408,11 +411,14 @@ export function DocumentPage() {
           labels={doc.data.labels || []}
           onSelectVersion={showVersion}
           viewers={stream.viewers}
+          agents={stream.agents}
           onFollowViewer={followViewer}
           followedSession={followedSession}
           onUnfollowViewer={unfollow}
           shareOpen={shareOpen}
           onShareOpenChange={setShareOpen}
+          connectAgentOpen={connectAgentOpen}
+          onConnectAgentOpenChange={setConnectAgentOpen}
           approvalStatus={doc.data.approval_status}
           approvalSummary={doc.data.approval_summary}
           approvalsOpen={searchParams.get("approvals") === "1"}

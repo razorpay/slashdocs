@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/cn";
 import {
+  ArrowUpRight,
+  Bot,
   ClipboardCheck,
   ExternalLink,
   Eye,
@@ -13,9 +15,11 @@ import {
   FileDown,
   FolderInput,
   History,
-  Maximize2,
   Keyboard,
+  Loader2,
   LocateFixed,
+  Maximize2,
+  MessageSquareText,
   MoreHorizontal,
   MousePointer2,
   MousePointer2Off,
@@ -25,7 +29,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { rise } from "@/lib/motion";
 import { useWideScreen } from "@/lib/use-media-query";
 import { AccountItems, AccountMenu } from "@/components/layout/topbar";
@@ -73,7 +77,13 @@ import { useEditDraft } from "@/lib/edit-drafts";
 import { queryKeys } from "@/lib/queryKeys";
 import { loadFailed } from "@/lib/query-retry";
 import { cursorsShownStore } from "@/lib/live-cursors";
-import { principalColor } from "@/lib/principals";
+import {
+  actorViaLabel,
+  agentTooltip,
+  principalColor,
+  principalLabel,
+  shortActorLabel,
+} from "@/lib/principals";
 import { ShareSheet } from "./doc-share-sheet";
 import { ApprovalBadge, ApprovalsDialog } from "./doc-approvals";
 import { useShownApprovals } from "./use-shown-approvals";
@@ -83,7 +93,8 @@ import { UploadVersionMenuItem, UploadVersionSheet } from "./doc-upload-version"
 import { useShowSaved } from "./use-show-saved";
 import { ModeButton } from "./doc-mode-button";
 import { HistoryDialog } from "./doc-history";
-import type { Viewer } from "./use-document-stream";
+import { ConnectAgentDialog } from "./doc-connect-agent";
+import type { LiveAgent, Viewer } from "./use-document-stream";
 
 export function DocBar({
   title,
@@ -102,6 +113,7 @@ export function DocBar({
   labels,
   onSelectVersion,
   viewers,
+  agents = [],
   onFollowViewer,
   followedSession,
   onUnfollowViewer = () => {},
@@ -114,6 +126,8 @@ export function DocBar({
   approvalsOpen,
   shareOpen,
   onShareOpenChange,
+  connectAgentOpen = false,
+  onConnectAgentOpenChange,
 }: {
   title: string;
   docId: string;
@@ -136,6 +150,7 @@ export function DocBar({
   labels: string[];
   onSelectVersion: (versionID: string) => void;
   viewers: Viewer[];
+  agents?: LiveAgent[];
   // Goes to a viewer once, or follows them continuously.
   onFollowViewer: (viewer: Viewer, continuous?: boolean) => void;
   // The session of the viewer the reader follows, if any.
@@ -151,6 +166,8 @@ export function DocBar({
   approvalsOpen?: boolean;
   shareOpen: boolean;
   onShareOpenChange: (open: boolean) => void;
+  connectAgentOpen?: boolean;
+  onConnectAgentOpenChange?: (open: boolean) => void;
 }) {
   const nav = useNavigate();
   const q = useQueryClient();
@@ -159,6 +176,9 @@ export function DocBar({
   const [moveOpen, setMoveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
+  const [localConnectOpen, setLocalConnectOpen] = useState(false);
+  const connectOpen = onConnectAgentOpenChange ? connectAgentOpen : localConnectOpen;
+  const setConnectOpen = onConnectAgentOpenChange ?? setLocalConnectOpen;
   const [approvalsDialogOpen, setApprovalsDialogOpen] = useState(!!approvalsOpen);
   const backTo = parentFolder ? `/app/folders/${parentFolder.id}` : "/app/documents";
   const config = useQuery({ queryKey: queryKeys.config(), queryFn: api.getConfig });
@@ -173,6 +193,7 @@ export function DocBar({
     shownSeq,
     latest: newestSeq,
     setEditing,
+    jumpToComment,
   } = useDoc();
   // An upload replaces the document as the uploader saw it when they opened
   // the form, as a push replaces the state of its pull. A preview shows no
@@ -268,6 +289,23 @@ export function DocBar({
             ) : null}
           </AnimatePresence>
         </motion.div>
+        <AnimatePresence initial={false}>
+          {agents.length > 0 ? (
+            <AgentPresencePill
+              key="agents"
+              agents={agents}
+              principal={principal}
+              commentsOpen={commentsOpen}
+              canConnect={!signIn}
+              onJumpToThread={jumpToComment}
+              onToggleComments={onToggleComments}
+              onOpenComments={() => {
+                if (!commentsOpen) onToggleComments();
+              }}
+              onConnectAgent={() => setConnectOpen(true)}
+            />
+          ) : null}
+        </AnimatePresence>
         <Viewers viewers={viewers} latest={latest} {...viewerActions} />
         <BarGroup>
           <ModeButton />
@@ -396,6 +434,11 @@ export function DocBar({
           <DropdownItem onSelect={() => setHistoryOpen(true)}>
             <History className="size-4" /> History
           </DropdownItem>
+          {!signIn ? (
+            <DropdownItem onSelect={() => setConnectOpen(true)}>
+              <Bot className="size-4" /> Connect agent
+            </DropdownItem>
+          ) : null}
           <DropdownItem
             onSelect={() => nav(`/app/d/${docId}?fullscreen=1&version=${current}`)}
           >
@@ -491,6 +534,13 @@ export function DocBar({
         onSelectVersion={async (versionID) => {
           if (await setEditing(false)) onSelectVersion(versionID);
         }}
+      />
+      <ConnectAgentDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        docId={docId}
+        agents={agents}
+        principal={principal}
       />
       {labelsEnabled ? (
         <LabelsDialog
@@ -724,6 +774,235 @@ function DocTitle({
     <div title={title} className={cn(text, "min-w-0")}>
       {title}
     </div>
+  );
+}
+
+// AgentPresencePill shows connected agents watching or addressing comments on
+// this document. Renders nothing when no agent is connected so human-only
+// sessions stay completely calm.
+function AgentPresencePill({
+  agents,
+  principal,
+  commentsOpen,
+  canConnect,
+  onJumpToThread,
+  onToggleComments,
+  onOpenComments,
+  onConnectAgent,
+}: {
+  agents: LiveAgent[];
+  principal?: Principal;
+  commentsOpen: boolean;
+  canConnect: boolean;
+  onJumpToThread: (id: string) => void;
+  onToggleComments: () => void;
+  onOpenComments: () => void;
+  onConnectAgent: () => void;
+}) {
+  const reducedMotion = useReducedMotion();
+  // Defer opening another focus-taking layer (comments panel, thread popover,
+  // connect dialog) until after Radix closes the menu so onCloseAutoFocus does
+  // not yank keyboard focus back to the pill trigger. Restore focus to
+  // triggerRef immediately before invoking the deferred action so the newly
+  // opened layer captures the pill as its return-focus target on Escape.
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const workingCount = agents.filter((a) => a.status === "working").length;
+  const working = workingCount > 0;
+  const label = working
+    ? agents.length === 1
+      ? "Agent working…"
+      : `${agents.length} agents · working…`
+    : agents.length === 1
+      ? "Agent live"
+      : `${agents.length} agents live`;
+  const tooltip =
+    agents.length === 1
+      ? working
+        ? `${shortActorLabel(agents[0].principal, principal)} is addressing a comment`
+        : `${shortActorLabel(agents[0].principal, principal)} is watching for comments`
+      : working
+        ? `${agents.length} agents connected · ${workingCount} working`
+        : `${agents.length} agents watching for comments`;
+  const iconMotion = reducedMotion
+    ? {
+        initial: false as const,
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: 0.1 },
+      }
+    : {
+        initial: { opacity: 0, scale: 0.25, filter: "blur(4px)" },
+        animate: { opacity: 1, scale: 1, filter: "blur(0px)" },
+        exit: { opacity: 0, scale: 0.25, filter: "blur(4px)" },
+        transition: { type: "spring" as const, duration: 0.3, bounce: 0 },
+      };
+  return (
+    <motion.div layout="position" className="flex shrink-0" {...rise}>
+      <Dropdown>
+        <Tooltip label={tooltip}>
+          <DropdownTrigger asChild>
+            <button
+              ref={triggerRef}
+              type="button"
+              aria-label={`${label}. View connected agents`}
+              className={cn(
+                "relative inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-xs font-medium tabular-nums transition-[background-color,border-color,color,scale] duration-150 ease-out motion-safe:active:scale-[0.96] motion-reduce:transition-none after:absolute after:inset-x-0 after:-inset-y-2 sm:px-2.5",
+                working
+                  ? "border-[var(--color-accent)]/35 bg-[var(--color-accent-muted)] text-[var(--color-accent-text)] hover:bg-[var(--color-accent-muted)]/80"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-fg)] hover:bg-[var(--color-surface-muted)]",
+              )}
+            >
+              <span className="relative flex size-3.5 items-center justify-center">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {working ? (
+                    <motion.span
+                      key="working"
+                      className="flex items-center justify-center"
+                      {...iconMotion}
+                    >
+                      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="watching"
+                      className="flex items-center justify-center"
+                      {...iconMotion}
+                    >
+                      <Bot className="size-3.5 text-[var(--color-accent-text)]" />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </span>
+              {agents.length > 1 ? (
+                <span className="lg:hidden">{agents.length}</span>
+              ) : null}
+              <span className="hidden lg:inline">{label}</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-1.5 rounded-full",
+                  working ? "bg-[var(--color-accent)]" : "bg-emerald-500",
+                )}
+              />
+            </button>
+          </DropdownTrigger>
+        </Tooltip>
+        <DropdownContent
+          className="w-64"
+          onCloseAutoFocus={(event) => {
+            const run = afterClose.current;
+            if (!run) return;
+            afterClose.current = undefined;
+            event.preventDefault();
+            triggerRef.current?.focus({ preventScroll: true });
+            run();
+          }}
+        >
+          <DropdownLabel>
+            {agents.length === 1 ? "Connected agent" : "Connected agents"}
+          </DropdownLabel>
+          <AgentPresenceMenuItems
+            agents={agents}
+            principal={principal}
+            commentsOpen={commentsOpen}
+            onJumpToThread={(id) => (afterClose.current = () => onJumpToThread(id))}
+            onOpenComments={() => {
+              if (!commentsOpen) afterClose.current = onOpenComments;
+            }}
+          />
+          <DropdownSeparator />
+          <DropdownItem
+            onSelect={() => {
+              if (!commentsOpen) afterClose.current = onToggleComments;
+              else onToggleComments();
+            }}
+          >
+            <MessageSquareText className="size-4" />{" "}
+            {commentsOpen ? "Hide comments" : "Open comments"}
+          </DropdownItem>
+          {canConnect ? (
+            <DropdownItem onSelect={() => (afterClose.current = onConnectAgent)}>
+              <Bot className="size-4" /> Connect another agent…
+            </DropdownItem>
+          ) : null}
+        </DropdownContent>
+      </Dropdown>
+    </motion.div>
+  );
+}
+
+function AgentPresenceMenuItems({
+  agents,
+  principal,
+  commentsOpen,
+  onJumpToThread,
+  onOpenComments,
+}: {
+  agents: LiveAgent[];
+  principal?: Principal;
+  commentsOpen: boolean;
+  onJumpToThread: (id: string) => void;
+  onOpenComments: () => void;
+}) {
+  if (!agents.length) return null;
+  return (
+    <>
+      {agents.map((agent) => {
+        const via = actorViaLabel(agent.principal);
+        const working = agent.status === "working";
+        return (
+          <DropdownItem
+            key={agent.session}
+            title={agentTooltip(agent.principal)}
+            onSelect={() =>
+              agent.threadId ? onJumpToThread(agent.threadId) : onOpenComments()
+            }
+          >
+            <PersonAvatar
+              who={agent.principal}
+              size={24}
+              ringClassName="ring-[var(--color-surface)] group-data-[highlighted]:ring-[var(--color-highlight)]"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate font-medium">
+                  {shortActorLabel(agent.principal, principal)}
+                </span>
+                {via ? (
+                  <span className="shrink-0 rounded border border-[var(--color-border)] px-1 text-[10px] leading-4 text-[var(--color-fg-muted)]">
+                    {via}
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex items-center gap-1.5 text-xs text-[var(--color-fg-muted)]">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    working ? "bg-[var(--color-accent)]" : "bg-emerald-500",
+                  )}
+                />
+                <span className="truncate">
+                  {working ? "Addressing a comment…" : "Watching for comments"}
+                </span>
+              </span>
+            </span>
+            {agent.threadId ? (
+              <>
+                <ArrowUpRight
+                  className="size-3.5 shrink-0 text-[var(--color-fg-muted)]"
+                  aria-hidden="true"
+                />
+                <span className="sr-only"> — jump to comment</span>
+              </>
+            ) : !commentsOpen ? (
+              <span className="sr-only"> — open comments</span>
+            ) : null}
+          </DropdownItem>
+        );
+      })}
+    </>
   );
 }
 
@@ -1023,12 +1302,4 @@ function LabelsForm({
       </DialogFooter>
     </>
   );
-}
-
-function principalLabel(p?: Principal) {
-  if (!p) return "Unknown";
-  if (p.name) return p.name;
-  if (p.email) return p.email;
-  if (p.type === "service_account") return p.id || "Service account";
-  return p.id || "Unknown";
 }

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import {
+  Bot,
   CheckCircle2,
   Link2,
   MapPin,
@@ -22,7 +23,15 @@ import { APIError, api, type Comment, type Principal } from "@/api";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { queryKeys } from "@/lib/queryKeys";
-import { principalColor, principalLabel, samePrincipal } from "@/lib/principals";
+import {
+  agentTooltip,
+  isAgent,
+  principalColor,
+  principalLabel,
+  sameActor,
+  samePrincipal,
+  shortActorLabel,
+} from "@/lib/principals";
 import { COMMENT_STATUS } from "@/lib/constants";
 import { agentThatSaw, isAgentRequest } from "@/lib/agent-request";
 import { anchorLabel, canMovePin } from "@/lib/comment-pins";
@@ -75,9 +84,23 @@ import { ReactionBar } from "./doc-comment-reactions";
 // reply field is always there.
 
 // PersonAvatar is a person's photo, or their initials on their principalColor,
-// the same color as their live cursor.
-export function PersonAvatar({ who, size = 20 }: { who: Principal; size?: number }) {
-  return (
+// the same color as their live cursor. At size >= 24px (e.g. inbox, menus,
+// access requests), agent actions carry a crisp concentric bot mark at the
+// bottom-right corner; smaller comment avatars rely on the inline AgentBadge
+// so there is never double badging or illegible 7px icons.
+export function PersonAvatar({
+  who,
+  size = 20,
+  ringClassName = "ring-[var(--color-surface)]",
+  showAgentMark = true,
+}: {
+  who: Principal;
+  size?: number;
+  ringClassName?: string;
+  showAgentMark?: boolean;
+}) {
+  const showCornerMark = showAgentMark && isAgent(who) && size >= 24;
+  const avatar = (
     <Avatar
       size={size}
       name={principalLabel(who)}
@@ -85,16 +108,65 @@ export function PersonAvatar({ who, size = 20 }: { who: Principal; size?: number
       color={principalColor(who)}
     />
   );
+  if (!showCornerMark) return avatar;
+  return (
+    <span className="relative inline-flex shrink-0">
+      {avatar}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-[var(--color-accent-muted)] text-[var(--color-accent-text)] ring-[1.5px]",
+          ringClassName,
+        )}
+      >
+        <Bot className="size-2.5" strokeWidth={2.2} />
+      </span>
+    </span>
+  );
+}
+
+// AgentBadge is a single understated hairline pill marking a message or action
+// performed by an agent. Accessible text is provided via sr-only so it works
+// inside both static headers and interactive list row buttons without nesting
+// focusable controls or using invalid aria-label on generic spans.
+export function AgentBadge({
+  who,
+  className,
+}: {
+  who?: Principal;
+  className?: string;
+}) {
+  if (!isAgent(who)) return null;
+  const label = who?.agent_name?.trim() || "Agent";
+  const detail = agentTooltip(who);
+  return (
+    <span
+      title={detail}
+      className={cn(
+        "inline-flex max-w-28 shrink-0 items-center gap-0.5 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-muted)] px-1.5 text-[10px] font-medium leading-4 text-[var(--color-fg-muted)]",
+        className,
+      )}
+    >
+      <Bot
+        className="h-2.5 w-2.5 shrink-0 text-[var(--color-accent-text)]"
+        aria-hidden="true"
+      />
+      <span aria-hidden="true" className="truncate">
+        {label}
+      </span>
+      <span className="sr-only">, {detail}</span>
+    </span>
+  );
 }
 
 const muted = "text-[var(--color-fg-muted)]";
 // A small action of a message that shows on hover or focus, and always on a
 // touch screen.
 const onHover =
-  "-my-1 h-7 w-7 opacity-0 focus-visible:opacity-100 group-hover/msg:opacity-100 data-[state=open]:opacity-100 touch:opacity-100";
+  "-my-1 h-7 w-7 opacity-0 focus-visible:opacity-100 group-hover/msg:opacity-100 data-[state=open]:opacity-100 touch:h-10 touch:w-10 touch:opacity-100";
 // Add reaction always shows, muted until the pointer is on it, so that the
 // first reaction is in sight and one click away.
-const quiet = "-my-1 h-7 w-7 hover:text-[var(--color-fg)]";
+const quiet = "-my-1 h-7 w-7 hover:text-[var(--color-fg)] touch:h-10 touch:w-10";
 
 function copyLink(commentId: string) {
   const url = new URL(window.location.pathname, window.location.origin);
@@ -228,27 +300,27 @@ export function Message({
   // last one is the thread's Close.
   actions?: React.ReactNode;
 }) {
+  const { principal } = useDoc();
   return (
     <div data-comment-id={c.id} className="group/msg linked-tint">
-      <div className="flex min-h-6 items-center gap-2">
-        <PersonAvatar who={c.author} size={thread ? 20 : 18} />
-        <span className="min-w-0 truncate text-xs font-semibold">
-          {principalLabel(c.author)}
+      <div className="flex min-h-6 items-start gap-1.5">
+        <span className="mt-0.5 shrink-0">
+          <PersonAvatar who={c.author} size={thread ? 20 : 18} />
         </span>
-        {c.created_at ? (
-          <span className={cn("shrink-0 text-[11px]", muted)}>
-            <RelativeTime iso={c.created_at} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5">
+          <span className="min-w-0 truncate text-xs font-semibold">
+            {principalLabel(c.author)}
           </span>
-        ) : null}
-        <AgentRequestBadge c={c} />
-        {thread && c.status === COMMENT_STATUS.resolved ? (
-          <span className="shrink-0 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            Resolved
-          </span>
-        ) : null}
+          <AgentBadge who={c.author} className="max-w-24" />
+          {c.created_at ? (
+            <span className={cn("shrink-0 text-[11px]", muted)}>
+              <RelativeTime iso={c.created_at} />
+            </span>
+          ) : null}
+        </div>
         {/* The end of the line: the first reaction, then the thread's own
             actions, with Close last, or a reply's menu on hover. */}
-        <span className="-my-1 ml-auto flex shrink-0 items-center">
+        <span className="-my-1 ml-auto flex shrink-0 items-center self-start">
           {c.reactions?.length ? null : (
             <ReactionBar c={c} docId={docId} triggerClassName={quiet} />
           )}
@@ -259,6 +331,14 @@ export function Message({
         </span>
       </div>
       <div className="mt-0.5 pl-7">
+        <div className="mb-1 flex flex-wrap items-center gap-1.5 empty:hidden">
+          <AgentRequestBadge c={c} self={principal} />
+          {thread && c.status === COMMENT_STATUS.resolved ? (
+            <span className="shrink-0 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              Resolved
+            </span>
+          ) : null}
+        </div>
         {thread && anchorLabel(c) ? (
           <blockquote className="mb-2 rounded-r-md border-l-2 border-[var(--color-border-strong)] bg-[var(--color-surface-muted)] py-1.5 pl-2 pr-2 text-xs leading-relaxed break-words text-[var(--color-fg-muted)]">
             {anchorLabel(c)}
@@ -276,13 +356,13 @@ export function Message({
 }
 
 // AgentRequestBadge marks a comment that asks an agent to change words, and
-// names the bot that saw it.
-export function AgentRequestBadge({ c }: { c: Comment }) {
+// names the agent that saw it.
+export function AgentRequestBadge({ c, self }: { c: Comment; self?: Principal }) {
   if (!isAgentRequest(c.body)) return null;
   const agent = agentThatSaw(c);
   return (
-    <Badge variant="accent" className="shrink-0">
-      Agent request{agent ? ` · Seen by ${principalLabel(agent)}` : ""}
+    <Badge variant="accent" className="shrink-0 text-[var(--color-accent-text)]">
+      Agent request{agent ? ` · Seen by ${shortActorLabel(agent, self)}` : ""}
     </Badge>
   );
 }
@@ -730,14 +810,19 @@ export function Replies({ c, docId }: { c: Comment; docId: string }) {
   const latest = replies.slice(replies.length - pending.length);
   const sending = pending.filter(
     (text) =>
-      !latest.some((r) => samePrincipal(r.author, principal) && r.body === text.body),
+      !latest.some((r) => sameActor(r.author, principal) && r.body === text.body),
   );
   const count = replies.length + sending.length;
   if (!count && !lost.length) return null;
   return (
     <div className="ml-7 mt-3">
       {count ? (
-        <div className={cn("flex items-center gap-2 text-[11px] font-medium", muted)}>
+        <div
+          className={cn(
+            "flex items-center gap-2 text-[11px] font-medium tabular-nums",
+            muted,
+          )}
+        >
           {count} {count === 1 ? "reply" : "replies"}
           <span aria-hidden className="h-px flex-1 bg-[var(--color-border)]" />
         </div>

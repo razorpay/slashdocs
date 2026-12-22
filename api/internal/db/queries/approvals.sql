@@ -1,6 +1,6 @@
 -- name: InsertApprovalRequest :exec
-INSERT INTO approval_requests(id, document_id, approver_type, approver_id, requested_by_type, requested_by_id)
-VALUES(@id, @document_id, @approver_type, @approver_id, @requested_by_type, @requested_by_id);
+INSERT INTO approval_requests(id, document_id, approver_type, approver_id, requested_by_type, requested_by_id, requested_by_via, requested_by_agent_name)
+VALUES(@id, @document_id, @approver_type, @approver_id, @requested_by_type, @requested_by_id, @requested_by_via, @requested_by_agent_name);
 
 -- name: ListApprovalRequests :many
 SELECT
@@ -14,7 +14,9 @@ SELECT
   r.requested_by_type,
   r.requested_by_id,
   COALESCE(au.email, '') AS requested_by_email,
-  COALESCE(au.name, asa.name, '') AS requested_by_name
+  COALESCE(au.name, asa.name, '') AS requested_by_name,
+  r.requested_by_via,
+  r.requested_by_agent_name
 FROM approval_requests r
 LEFT JOIN users u
   ON r.approver_type = 'user' AND r.approver_id = u.id
@@ -119,10 +121,10 @@ WITH previous AS (
     AND approver_type = @approver_type AND approver_id = @approver_id
     AND revoked_at IS NULL
 )
-INSERT INTO approvals(id, document_id, version_id, sha256, approver_type, approver_id, decision, note)
-VALUES(@id, @document_id, @version_id, @sha256, @approver_type, @approver_id, @decision, @note)
+INSERT INTO approvals(id, document_id, version_id, sha256, approver_type, approver_id, approver_via, approver_agent_name, decision, note)
+VALUES(@id, @document_id, @version_id, @sha256, @approver_type, @approver_id, @approver_via, @approver_agent_name, @decision, @note)
 ON CONFLICT (document_id, sha256, approver_type, approver_id) WHERE revoked_at IS NULL
-DO UPDATE SET version_id = EXCLUDED.version_id, decision = EXCLUDED.decision, note = EXCLUDED.note, decided_at = now()
+DO UPDATE SET version_id = EXCLUDED.version_id, approver_via = EXCLUDED.approver_via, approver_agent_name = EXCLUDED.approver_agent_name, decision = EXCLUDED.decision, note = EXCLUDED.note, decided_at = now()
 RETURNING id, decided_at, (xmax = 0)::bool AS inserted,
   NOT EXISTS(SELECT 1 FROM previous WHERE decision = @decision AND note = @note) AS changed;
 
@@ -138,6 +140,8 @@ SELECT
   COALESCE(u.email, '') AS approver_email,
   COALESCE(u.name, sa.name, '') AS approver_name,
   COALESCE(u.picture_url, '') AS approver_picture_url,
+  a.approver_via,
+  a.approver_agent_name,
   a.decision,
   a.note,
   a.decided_at
@@ -163,9 +167,18 @@ WHERE document_id = @document_id AND revoked_at IS NULL
 ORDER BY approver_type, approver_id, decided_at DESC, id DESC;
 
 -- name: GetApproval :one
-SELECT id, document_id, version_id, approver_type, approver_id, decision
+SELECT id, document_id, version_id, approver_type, approver_id, approver_via, decision
 FROM approvals
 WHERE id = @id AND document_id = @document_id AND revoked_at IS NULL;
+
+-- name: GetActiveApprovalActorVia :one
+SELECT approver_via
+FROM approvals
+WHERE document_id = @document_id
+  AND sha256 = @sha256
+  AND approver_type = @approver_type
+  AND approver_id = @approver_id
+  AND revoked_at IS NULL;
 
 -- name: RevokeApproval :exec
 UPDATE approvals SET revoked_at = now() WHERE id = @id AND revoked_at IS NULL;
