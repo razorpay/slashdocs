@@ -372,6 +372,10 @@ docker run --rm -p 8080:8080 --env-file .env \
 Open <http://localhost:8080>. See `.env.example` for every variable; the
 reference tables below document them too.
 
+The image runs as the non-root user 65532:65532, like the Helm chart, so
+`SLASHDOCS_PORT` must be 1024 or higher. Map a lower host port to it instead
+(`-p 80:8080`).
+
 For production, sit slashdocs behind a TLS-terminating reverse proxy (nginx,
 Caddy, Cloudflare, ALB, etc.) and set `SLASHDOCS_APP_ORIGIN` / `SLASHDOCS_RENDER_ORIGIN` to
 the public HTTPS URLs.

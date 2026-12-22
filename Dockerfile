@@ -85,6 +85,10 @@ RUN set -e; \
     fi
 RUN BRIDGE_SOURCE_HASH="$(cat bridge.source.hash)" && test "${#BRIDGE_SOURCE_HASH}" -eq 64 && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X github.com/razorpay/slashdocs/api/internal/server.BuildVersion=$SLASHDOCS_VERSION -X github.com/razorpay/slashdocs/api/internal/server.BuildCommit=$SLASHDOCS_COMMIT_SHA -X github.com/razorpay/slashdocs/api/internal/server.BuildBridgeSourceHash=$BRIDGE_SOURCE_HASH" -o /out/slashdocs-server ./api/cmd/slashdocs-server
 RUN env CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X github.com/razorpay/slashdocs/cli/internal/cli.Version=$SLASHDOCS_VERSION -X github.com/razorpay/slashdocs/cli/internal/cli.Commit=$SLASHDOCS_COMMIT_SHA -X github.com/razorpay/slashdocs/cli/internal/cli.SigningPublicKey=$SLASHDOCS_CLI_SIGNING_PUBLIC_KEY" -o /out/slashdocs ./cli
+# An empty home for the runtime user, so the bundled CLI can keep its config
+# when run with `docker exec`. Made here, because the final stage runs no
+# commands.
+RUN mkdir -p /out/home
 
 # The signed CLI binaries of this build. release.yml attaches them to the
 # GitHub release, so that a later image can serve them as a bridge.
@@ -100,7 +104,12 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifi
 WORKDIR /app
 COPY --from=builder /out/slashdocs-server /usr/local/bin/slashdocs-server
 COPY --from=builder /out/slashdocs /usr/local/bin/slashdocs
+COPY --from=builder --chown=65532:65532 /out/home /home/slashdocs
 EXPOSE 8080
 ENV SLASHDOCS_PORT=8080
 ENV SLASHDOCS_COMMIT_SHA=$SLASHDOCS_COMMIT_SHA
+ENV HOME=/home/slashdocs
+# The server needs no root: it listens on 8080 and writes nothing to disk. The
+# same UID and GID as podSecurityContext in the Helm chart.
+USER 65532:65532
 CMD ["slashdocs-server"]
