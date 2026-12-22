@@ -73,13 +73,6 @@ func LiveUnfurl(card DocCard) map[string]any {
 	return map[string]any{"blocks": blocks}
 }
 
-// NeutralUnfurl names nothing, so private, missing and deleted docs look the same.
-func NeutralUnfurl() map[string]any {
-	return map[string]any{"blocks": []any{
-		mrkdwnSection("slashdocs document · Sign in to see if you have access"),
-	}}
-}
-
 func mrkdwnSection(text string) map[string]any {
 	return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
 }

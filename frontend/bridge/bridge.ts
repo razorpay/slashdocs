@@ -1323,6 +1323,9 @@ type Theme = "dark" | "light";
       // Only put the selection back when this repair actually touched the
       // DOM; a fruitless retry must not churn the user's selection.
       if (savedSelection && mutatedDOM) restoreSelection(d, body, savedSelection);
+      if (watched && revealedWatched !== watched && revealHiddenMarks(watched)) {
+        revealedWatched = watched;
+      }
       markThreads(d);
     } catch {
       // Never let one exotic document abort the repair loop.
@@ -1406,6 +1409,13 @@ type Theme = "dark" | "light";
       // sidebar does, moves the active class and leaves the DOM as it is.
       const reveal = activeID !== null && activeID !== revealedActive;
       revealedActive = activeID;
+      if (activeID && reveal) {
+        if (revealHiddenMarks(activeID) && activeID === watched) {
+          revealedWatched = activeID;
+        }
+      } else if (watched && revealedWatched !== watched && revealHiddenMarks(watched)) {
+        revealedWatched = watched;
+      }
       applyActiveOnly(d, activeID, reveal);
       markThreads(d);
     }
@@ -1457,17 +1467,90 @@ type Theme = "dark" | "light";
 
   // The thread whose popover the app shows, and the last rect sent for it.
   let watched: string | null = null;
+  let revealedWatched: string | null = null;
   let watchFrame = 0;
   let watchedRect = "";
+  // A click that the bridge makes itself, to open the region of a thread, is
+  // not the reader's click into the document: the app keeps the thread open.
+  let revealingRegion = false;
+
+  // revealHiddenMarks opens the region that hides the text of a thread, so
+  // that the thread has a box to open beside. A document may keep its text
+  // in a closed <details>, or in a tab that is not the one on screen: the
+  // mark is there, but it has no box, and a thread with no box never opens.
+  // An ancestor <details> opens, and a panel that is a tabpanel takes its
+  // tab, as a reader would. Text hidden some other way stays as it is: the
+  // app then opens the thread with no anchor.
+  // Returns true once the mark exists (already visible or revealed), or false
+  // when the mark is not in the DOM yet so paint / mutation repair can retry.
+  function revealHiddenMarks(id: string): boolean {
+    const d = doc();
+    if (!d) return false;
+    const cid = CSS.escape(id);
+    const mark = d.querySelector(
+      `mark.slashdocs-mark[data-cid="${cid}"],.slashdocs-svg-mark-rect[data-cid="${cid}"]`,
+    );
+    if (!mark) return false;
+    const shows = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    };
+    let revealed = false;
+    const panels: Element[] = [];
+    for (let el = mark.parentElement; el && el !== d.body; el = el.parentElement) {
+      if (el.tagName === "DETAILS" && !(el as HTMLDetailsElement).open) {
+        // Closed <details> body uses content-visibility:hidden in modern
+        // browsers, which can still report a non-zero bounding rect at the
+        // <summary>. Open it unless the mark is inside the <summary> itself.
+        const summary = Array.from(el.children).find((c) => c.tagName === "SUMMARY");
+        if (!summary?.contains(mark)) {
+          (el as HTMLDetailsElement).open = true;
+          revealed = true;
+        }
+      } else if (el.getAttribute("role") === "tabpanel") {
+        panels.push(el);
+      }
+    }
+    if (!shows(mark)) {
+      // Open ancestor tabpanels outermost-first so outer tabs expose inner
+      // tablists before clicking inner tabs.
+      for (const panel of panels.reverse()) {
+        if (shows(panel)) continue;
+        const controls = panel.id
+          ? d.querySelector(`[role="tab"][aria-controls="${CSS.escape(panel.id)}"]`)
+          : null;
+        const named = panel.getAttribute("aria-labelledby");
+        const tab = controls ?? (named ? d.getElementById(named) : null);
+        if (!tab) continue;
+        revealingRegion = true;
+        try {
+          (tab as HTMLElement).click();
+          revealed = true;
+        } finally {
+          revealingRegion = false;
+        }
+      }
+    }
+    if (revealed && shows(mark)) {
+      if (id === watched) watchedRect = "";
+      reveal(mark);
+      scheduleCommentPositions();
+    }
+    return true;
+  }
 
   // watchAnchor reports where a thread's pin or highlight is, each frame
   // that it moves, so the app keeps its popover beside it. A rect of null
   // means that this version has neither.
   function watchAnchor(id: string | null): void {
     watched = id;
+    revealedWatched = null;
     watchedRect = "";
     cancelAnimationFrame(watchFrame);
-    if (id) watchFrame = requestAnimationFrame(postWatched);
+    if (id) {
+      if (revealHiddenMarks(id)) revealedWatched = id;
+      watchFrame = requestAnimationFrame(postWatched);
+    }
   }
 
   function postWatched(): void {
@@ -1541,6 +1624,7 @@ type Theme = "dark" | "light";
   // a ring, or its highlight's tint doubles. It gives up after two seconds.
   let pulseFrame = 0;
   function pulse(id: string): void {
+    if (revealHiddenMarks(id) && id === watched) revealedWatched = id;
     cancelAnimationFrame(pulseFrame);
     let last = "";
     let still = 0;
@@ -2727,7 +2811,10 @@ type Theme = "dark" | "light";
     d.addEventListener("click", handleLinkClick);
     d.addEventListener(
       "click",
-      () => parent.postMessage({ type: "slashdocs:document-click" }, targetOrigin()),
+      () => {
+        if (revealingRegion) return;
+        parent.postMessage({ type: "slashdocs:document-click" }, targetOrigin());
+      },
       true,
     );
     d.defaultView?.addEventListener("resize", scheduleCommentPositions);

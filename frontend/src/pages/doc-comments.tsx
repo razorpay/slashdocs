@@ -3,7 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { CloudOff, MapPin, MessageSquareText, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  CloudOff,
+  MapPin,
+  MessageSquareText,
+  X,
+} from "lucide-react";
 import { api, type Comment, type Principal } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +27,7 @@ import { errorMessage } from "@/lib/errors";
 import { principalLabel, samePrincipal } from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { anchorLabel, canMovePin } from "@/lib/comment-pins";
-import { inDocumentOrder } from "@/lib/comment-order";
+import { inDocumentOrder, nextThread } from "@/lib/comment-order";
 import { agentRequestBody, isAgentRequest } from "@/lib/agent-request";
 import {
   changed,
@@ -252,6 +259,8 @@ export function CommentThread({
 }) {
   const {
     docId,
+    comments = [],
+    commentPositions,
     signIn,
     unanchoredComments,
     movedPins,
@@ -259,7 +268,20 @@ export function CommentThread({
     principal,
     setPlacingPin,
     readThread,
+    jumpToComment,
   } = useDoc();
+  const order =
+    c.status === COMMENT_STATUS.open && typeof jumpToComment === "function"
+      ? inDocumentOrder(
+          comments.filter((item) => item.status === COMMENT_STATUS.open),
+          commentPositions ?? new Map(),
+        )
+      : [];
+  const position = order.findIndex((item) => item.id === c.id);
+  const step = (delta: 1 | -1) => {
+    const next = nextThread(order, c.id, delta);
+    if (next) jumpToComment(next);
+  };
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => readThread(c.id), READ_DELAY_MS);
@@ -286,6 +308,37 @@ export function CommentThread({
   }, [linked, c.id]);
   return (
     <article ref={ref} data-comment-id={c.id} className="px-3 py-3">
+      {order.length > 1 && position >= 0 ? (
+        <div className="-mx-3 -mt-3 mb-2.5 flex items-center justify-between border-b border-[var(--color-border)] px-3 py-1.5 text-xs text-[var(--color-fg-muted)]">
+          <span className="tabular-nums">
+            {position + 1} of {order.length}
+          </span>
+          <span className="flex items-center gap-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => step(-1)}
+              aria-label="Previous comment"
+              tooltip="Previous comment (Shift+N)"
+              className="h-6 w-6 text-[var(--color-fg-muted)]"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => step(1)}
+              aria-label="Next comment"
+              tooltip="Next comment (N)"
+              className="h-6 w-6 text-[var(--color-fg-muted)]"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+          </span>
+        </div>
+      ) : null}
       <div className="mb-2 flex items-center gap-2 empty:hidden">
         <PlacementBadge
           lost={unanchoredComments.has(c.id)}
@@ -438,7 +491,7 @@ const LIST_FILTERS = [...COMMENT_FILTERS, "for you"] as const;
 const LIST_ROW =
   "w-full rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--color-surface-muted)] focus-visible:-outline-offset-2 aria-[current]:bg-[var(--color-accent-muted)]";
 const countLabel = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-type ListFilter = (typeof LIST_FILTERS)[number];
+export type ListFilter = (typeof LIST_FILTERS)[number];
 
 // mentions tells whether a thread mentions the reader, in its first comment
 // or a reply.
@@ -452,6 +505,8 @@ function mentions(c: Comment, self?: Principal): boolean {
 // those whose text or element is gone. Picking one opens it in place.
 export function CommentsList({
   showsLatest,
+  filter: controlledFilter,
+  onFilterChange,
   onPick,
   onPlacePin,
   retry,
@@ -460,6 +515,8 @@ export function CommentsList({
   // The version on screen is the latest one, which the server places the
   // comments of the list on.
   showsLatest: boolean;
+  filter?: ListFilter;
+  onFilterChange?: (filter: ListFilter) => void;
   onPick: (id: string) => void;
   onPlacePin: () => void;
   // The comments query, to load again when it failed.
@@ -479,23 +536,35 @@ export function CommentsList({
     activeComment,
     commentPositions,
     leaving,
+    frameReady,
   } = useDoc();
   const self = useSelf(principal);
   const row = rowOut(useReducedMotion());
-  const [filter, setFilter] = useState<ListFilter>("all");
+  const [localFilter, setLocalFilter] = useState<ListFilter>("all");
+  const rawFilter = controlledFilter ?? localFilter;
+  const filter: ListFilter = signIn && rawFilter === "for you" ? "all" : rawFilter;
+  const setFilter = onFilterChange ?? setLocalFilter;
   // The open thread is marked in the list, and scrolls into view.
   const activeRow = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     activeRow.current?.scrollIntoView({ block: "nearest" });
   }, [activeComment, filter]);
-  // The document shows open threads, so the bridge knows which of those it
-  // could not place. The server knows it for the rest, but on the latest
-  // version only, so on an earlier one only the bridge tells.
+  // The document shows open threads (and the active thread), so the bridge
+  // knows which of those it could not place — even when the document renders
+  // its content via client-side scripts that the static server parser skips.
+  // The server decides the rest (resolved, inactive threads) on the latest
+  // version only.
+  const serverDecides = (c: Comment) =>
+    showsLatest && c.status === COMMENT_STATUS.resolved && c.id !== activeComment;
   const lost = (c: Comment) =>
     unanchoredComments.has(c.id) ||
-    (showsLatest && c.current_placement?.status === "orphaned");
+    (serverDecides(c) && c.current_placement?.status === "orphaned");
   const moved = (c: Comment) =>
-    movedPins.has(c.id) || (showsLatest && c.current_placement?.status === "moved");
+    movedPins.has(c.id) ||
+    (showsLatest &&
+      (!frameReady ||
+        (c.status === COMMENT_STATUS.resolved && c.id !== activeComment)) &&
+      c.current_placement?.status === "moved");
   // In the order of the document, as the reader reads it.
   const items = inDocumentOrder(
     comments.filter((c) =>
