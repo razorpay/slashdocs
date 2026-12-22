@@ -49,26 +49,11 @@ UPDATE comment_reactions
 SET actor_via = 'service_account', actor_is_agent = true
 WHERE principal_type = 'service_account' AND (actor_via <> 'service_account' OR NOT actor_is_agent); -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 
--- Clean up any invalid index left behind by an interrupted CONCURRENTLY build
--- so retries self-heal instead of failing PRIMARY KEY USING INDEX.
--- +goose StatementBegin
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_index i
-    JOIN pg_class c ON c.oid = i.indexrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = current_schema()
-      AND c.relname = 'comment_reactions_actor_pkey_idx'
-      AND NOT i.indisvalid
-  ) THEN
-    DROP INDEX comment_reactions_actor_pkey_idx;
-  END IF;
-END $$;
--- +goose StatementEnd
+-- Drop any un-adopted or invalid index CONCURRENTLY before rebuilding so
+-- retries after an interrupted build self-heal without an ACCESS EXCLUSIVE lock.
+DROP INDEX CONCURRENTLY IF EXISTS comment_reactions_actor_pkey_idx;
 
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS comment_reactions_actor_pkey_idx
+CREATE UNIQUE INDEX CONCURRENTLY comment_reactions_actor_pkey_idx
   ON comment_reactions (comment_id, principal_type, principal_id, actor_is_agent, emoji);
 
 -- +goose StatementBegin
@@ -140,24 +125,9 @@ UPDATE version_authors
 SET author_via = 'service_account', author_is_agent = true
 WHERE author_type = 'service_account' AND (author_via <> 'service_account' OR NOT author_is_agent); -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 
--- +goose StatementBegin
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_index i
-    JOIN pg_class c ON c.oid = i.indexrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = current_schema()
-      AND c.relname = 'version_authors_actor_pkey_idx'
-      AND NOT i.indisvalid
-  ) THEN
-    DROP INDEX version_authors_actor_pkey_idx;
-  END IF;
-END $$;
--- +goose StatementEnd
+DROP INDEX CONCURRENTLY IF EXISTS version_authors_actor_pkey_idx;
 
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS version_authors_actor_pkey_idx
+CREATE UNIQUE INDEX CONCURRENTLY version_authors_actor_pkey_idx
   ON version_authors (version_id, author_type, author_id, author_is_agent);
 
 -- +goose StatementBegin
@@ -271,24 +241,9 @@ WHERE a.version_id = b.version_id
   AND a.author_id = b.author_id
   AND a.author_is_agent AND NOT b.author_is_agent;
 
--- +goose StatementBegin
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_index i
-    JOIN pg_class c ON c.oid = i.indexrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = current_schema()
-      AND c.relname = 'version_authors_legacy_pkey_idx'
-      AND NOT i.indisvalid
-  ) THEN
-    DROP INDEX version_authors_legacy_pkey_idx;
-  END IF;
-END $$;
--- +goose StatementEnd
+DROP INDEX CONCURRENTLY IF EXISTS version_authors_legacy_pkey_idx;
 
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS version_authors_legacy_pkey_idx
+CREATE UNIQUE INDEX CONCURRENTLY version_authors_legacy_pkey_idx
   ON version_authors (version_id, author_type, author_id);
 
 -- +goose StatementBegin
@@ -325,24 +280,9 @@ WHERE a.comment_id = b.comment_id
   AND a.emoji = b.emoji
   AND a.actor_is_agent AND NOT b.actor_is_agent;
 
--- +goose StatementBegin
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_index i
-    JOIN pg_class c ON c.oid = i.indexrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = current_schema()
-      AND c.relname = 'comment_reactions_legacy_pkey_idx'
-      AND NOT i.indisvalid
-  ) THEN
-    DROP INDEX comment_reactions_legacy_pkey_idx;
-  END IF;
-END $$;
--- +goose StatementEnd
+DROP INDEX CONCURRENTLY IF EXISTS comment_reactions_legacy_pkey_idx;
 
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS comment_reactions_legacy_pkey_idx
+CREATE UNIQUE INDEX CONCURRENTLY comment_reactions_legacy_pkey_idx
   ON comment_reactions (comment_id, principal_type, principal_id, emoji);
 
 -- +goose StatementBegin

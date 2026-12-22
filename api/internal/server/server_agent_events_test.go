@@ -912,6 +912,10 @@ func TestMCPOversizedDuplicateMethodKeyRejected(t *testing.T) {
 			name: "case-folded METHOD key after tools/call",
 			body: fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"tools/call","pad":%q,"METHOD":"events/stream","params":{"name":"document.comment.created","arguments":{"document_id":%q}}}`, pad, e.doc.ID),
 		},
+		{
+			name: "out-of-range number literal before subscriptions/listen",
+			body: fmt.Sprintf(`{"jsonrpc":"2.0","id":4,"overflow":1e400,"pad":%q,"method":"subscriptions/listen","params":{"notifications":{"resourceSubscriptions":["slashdocs://documents/%s/comments"]}}}`, pad, e.doc.ID),
+		},
 	}
 
 	for _, tc := range cases {

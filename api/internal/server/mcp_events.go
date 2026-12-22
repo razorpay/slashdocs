@@ -1221,8 +1221,14 @@ func handleOversizedMCPBody(w *mcpResponseWriter, r *http.Request, headerMethod 
 		return false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
-	if hasInterceptedTopLevelMethod(bodyCopy) {
+	intercepted, malformed := scanTopLevelMCPMethods(bodyCopy)
+	if intercepted {
 		writeMCPJSONRPCError(w, r, nil, mcp.INVALID_REQUEST, "event and subscription control requests must be <= 64 KiB")
+		observation.observeRequest("events", "protocol_error")
+		return true
+	}
+	if malformed {
+		writeMCPJSONRPCError(w, r, nil, mcp.PARSE_ERROR, "invalid JSON-RPC request")
 		observation.observeRequest("events", "protocol_error")
 		return true
 	}
@@ -1341,43 +1347,55 @@ func inspectMethodToken(dec *json.Decoder) (bool, error) {
 	return false, nil
 }
 
-// hasInterceptedTopLevelMethod scans every top-level key in a JSON object
-// (matching case-insensitively like encoding/json) in O(1) extra memory and
-// returns true if any top-level "method" entry decodes to an intercepted
-// events/* or subscriptions/listen method.
-func hasInterceptedTopLevelMethod(body []byte) bool {
+// scanTopLevelMCPMethods scans every top-level key in a JSON object
+// (matching case-insensitively like encoding/json) in O(1) extra memory.
+// Uses dec.UseNumber() so out-of-range numeric literals (e.g. 1e400) never
+// abort the scan, and returns malformed=true on any parse error so callers
+// fail closed instead of forwarding ambiguous payloads to mcp-go.
+func scanTopLevelMCPMethods(body []byte) (intercepted, malformed bool) {
 	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
-		return false
+		return false, true
 	}
 	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
-		return false
+		return false, true
 	}
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
-			return false
+			return false, true
 		}
 		key, ok := keyTok.(string)
 		if !ok {
-			return false
+			return false, true
 		}
 		if strings.EqualFold(key, "method") {
-			intercepted, err := inspectMethodToken(dec)
+			hit, err := inspectMethodToken(dec)
 			if err != nil {
-				return false
+				return false, true
 			}
-			if intercepted {
-				return true
+			if hit {
+				return true, false
 			}
 			continue
 		}
 		if err := skipJSONValue(dec); err != nil {
-			return false
+			return false, true
 		}
 	}
-	return false
+	endTok, err := dec.Token()
+	if err != nil {
+		return false, true
+	}
+	if delim, ok := endTok.(json.Delim); !ok || delim != '}' {
+		return false, true
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return false, true
+	}
+	return false, false
 }
 
 func skipRemainingContainer(dec *json.Decoder) error {
