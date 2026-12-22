@@ -864,6 +864,9 @@ func TestMCPCreateDocumentPassesThroughDefaultGrant(t *testing.T) {
 		"title": "Shared by default", "html": "<html><body>shared</body></html>",
 	}), `"default_grant"`))
 	docID := requiredMCPString(t, created, "id")
+	if got, want := requiredMCPString(t, created, "url"), mcpTestOrigin+"/app/d/"+docID; got != want {
+		t.Fatalf("url = %q, want %q", got, want)
+	}
 	grant, _ := created["default_grant"].(map[string]any)
 	if grant == nil {
 		t.Fatalf("create result missing default_grant object: %v", created)
@@ -904,6 +907,9 @@ func TestMCPCreateDocumentPrivateDefaultServer(t *testing.T) {
 		"title": "Private by default", "html": "<html><body>private</body></html>",
 	}), `"current_version_id"`))
 	docID := requiredMCPString(t, created, "id")
+	if got, want := requiredMCPString(t, created, "url"), mcpTestOrigin+"/app/d/"+docID; got != want {
+		t.Fatalf("url = %q, want %q", got, want)
+	}
 	if grant, ok := created["default_grant"]; ok {
 		t.Fatalf("private-by-default create should not carry default_grant, got %v", grant)
 	}

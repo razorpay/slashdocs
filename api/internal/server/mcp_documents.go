@@ -12,6 +12,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
+	"github.com/razorpay/slashdocs/api/internal/notifications"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -92,7 +93,7 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 	})
 
 	server.AddTool(mcp.NewTool("create_document", mutationOptions(false, false,
-		mcp.WithDescription("Create a slashdocs document from complete self-contained HTML, or from a source in another format, such as Markdown, which slashdocs shows as a styled page. Returns its document and initial version IDs. The server applies its configured default sharing at create; when a default grant was applied, the result carries default_grant (grant_id, principal, role) plus a warning describing who can access the document and how to revoke the grant. With folder_id, the document is in that folder from the start, and permission_warning tells when the folder is shared. When the document looks like a security incident, the server keeps it private and security_notice says so: tell your user."),
+		mcp.WithDescription("Create a slashdocs document from complete self-contained HTML, or from a source in another format, such as Markdown, which slashdocs shows as a styled page. Returns its document and initial version IDs, and url, the link to give your user. The server applies its configured default sharing at create; when a default grant was applied, the result carries default_grant (grant_id, principal, role) plus a warning describing who can access the document and how to revoke the grant. With folder_id, the document is in that folder from the start, and permission_warning tells when the folder is shared. When the document looks like a security incident, the server keeps it private and security_notice says so: tell your user."),
 		mcp.WithString("title", mcp.Required(), mcp.Description("Human-readable document title.")),
 		mcp.WithString("html", mcp.Required(), mcp.Description("The source of the document, up to 50 MiB: complete self-contained HTML, or a source in the format.")),
 		mcp.WithString("format", mcp.Description("The format of the source, for good: html (the default), markdown (GitHub Flavored, with math, Mermaid and alerts), mdx, text, csv, tsv, notebook (Jupyter), or a programming language such as python, which shows as highlighted code.")),
@@ -144,20 +145,23 @@ func registerMCPDocumentCRUDTools(server *mcpserver.MCPServer, api mcpAPIAdapter
 
 }
 
-// finishDocumentCreate annotates a successful create with a warning derived
-// from the server-applied default grant, so MCP callers surface the exposure
-// to their users. The server's createDocument owns the granting; this only
+// finishDocumentCreate annotates a successful create with the document's url,
+// when the app origin is set, and a warning derived from the server-applied
+// default grant, so MCP callers surface the exposure to their users. The server's createDocument owns the granting; this only
 // reads default_grant back from the response payload.
 func (a mcpAPIAdapter) finishDocumentCreate(response mcpAPIResponse) (*mcp.CallToolResult, error) {
 	var payload map[string]any
 	if json.Unmarshal(response.body, &payload) != nil || payload == nil {
 		return a.result(response, nil, false)
 	}
+	id, _ := payload["id"].(string)
+	if origin := a.handlers.deps.appOrigin; origin != "" {
+		payload["url"] = notifications.DocumentURL(origin, id)
+	}
 	grant, _ := payload["default_grant"].(map[string]any)
 	if grant == nil {
 		return mcp.NewToolResultJSON(payload)
 	}
-	id, _ := payload["id"].(string)
 	grantID, _ := grant["grant_id"].(string)
 	role, _ := grant["role"].(string)
 	revoke := fmt.Sprintf("To make it private, call revoke_document_grant with grant_id %s on document %s.", grantID, id)
