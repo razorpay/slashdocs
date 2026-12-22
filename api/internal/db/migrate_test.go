@@ -396,3 +396,76 @@ func TestNotificationMigrationRecoversOccupiedVersion24(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Migration 48 runs outside a single outer transaction, keeps comment_reads's
+// 3-column primary key intact so rolling deploys of the previous release do
+// not fail ON CONFLICT (thread_id, principal_type, principal_id), tracks agent
+// read state in comment_agent_reads, and rolls back cleanly to 47.
+func TestActorIdentityMigrationAndRollback(t *testing.T) {
+	databaseURL := testdb.New(t)
+	database, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	setMigrationTestFS(t)
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
+		t.Fatalf("down to migration 47: %v", err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO users(id, email, name) VALUES ('usr_migration', 'migration@example.com', 'admin')`,
+		`INSERT INTO documents(id, title, owner_id, owner_type) VALUES ('doc_migration', 'Migration', 'usr_migration', 'user')`,
+		`INSERT INTO versions(id, document_id, number, html_blob_key, sha256, created_by_type, created_by_id, seq) VALUES ('ver_migration', 'doc_migration', 1, 'migration.html', 'sha', 'user', 'usr_migration', 1)`,
+		`UPDATE documents SET current_version_id = 'ver_migration', seq = 1 WHERE id = 'doc_migration'`,
+	} {
+		if _, err := database.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertMigrationComment(t, database, "cmt_actor_mig", "Legacy thread")
+	if _, err := database.Exec(`INSERT INTO service_accounts(id, name, owner_user_id, created_by_user_id) VALUES ('sa_mig', 'Bot', 'usr_migration', 'usr_migration')`); err != nil {
+		t.Fatal(err)
+	}
+	// nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
+	if _, err := database.Exec(`INSERT INTO comment_reads(thread_id, principal_type, principal_id) VALUES ('cmt_actor_mig', 'service_account', 'sa_mig')`); err != nil {
+		t.Fatal(err)
+	}
+	// nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
+	if _, err := database.Exec(`INSERT INTO comment_reactions(comment_id, principal_type, principal_id, emoji) VALUES ('cmt_actor_mig', 'service_account', 'sa_mig', '+1')`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := aidb.Migrate(databaseURL); err != nil {
+		t.Fatalf("migrate up to 48: %v", err)
+	}
+
+	// Old pods during rolling deploy still execute the 3-column ON CONFLICT on comment_reads.
+	if _, err := database.Exec(`
+		INSERT INTO comment_reads(thread_id, principal_type, principal_id)
+		VALUES ('cmt_actor_mig', 'user', 'usr_migration')
+		ON CONFLICT (thread_id, principal_type, principal_id) DO UPDATE SET read_at = now()`); err != nil {
+		t.Fatalf("legacy 3-column ON CONFLICT on comment_reads failed after migration 48: %v", err)
+	}
+
+	// Existing service_account read marks are backfilled into comment_agent_reads.
+	var backfilled int
+	if err := database.QueryRow(`SELECT count(*) FROM comment_agent_reads WHERE thread_id = 'cmt_actor_mig' AND principal_id = 'sa_mig'`).Scan(&backfilled); err != nil || backfilled != 1 {
+		t.Fatalf("backfilled comment_agent_reads = %d, %v; want 1", backfilled, err)
+	}
+
+	// Roll back cleanly to 47 and re-upgrade to prove idempotency.
+	setMigrationTestFS(t)
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
+		t.Fatalf("down migration 48: %v", err)
+	}
+	var agentReadsTable sql.NullString
+	if err := database.QueryRow(`SELECT to_regclass('public.comment_agent_reads')::text`).Scan(&agentReadsTable); err != nil || agentReadsTable.Valid {
+		t.Fatalf("comment_agent_reads after Down = %v, %v; want gone", agentReadsTable, err)
+	}
+	if err := aidb.Migrate(databaseURL); err != nil {
+		t.Fatalf("re-migrate up to 48: %v", err)
+	}
+}

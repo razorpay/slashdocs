@@ -426,7 +426,7 @@ SELECT EXISTS (
     AND (
       author_type <> $3
       OR author_id <> $4
-      OR (author_via <> '' OR author_type = 'service_account') <> $5::bool
+      OR (author_via <> '' OR author_type = 'service_account') <> $5::bool -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
     )
 )::bool
 `
@@ -637,7 +637,7 @@ LEFT JOIN service_accounts sa -- nosemgrep: detected-google-gcm-service-account 
   -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type, not a Google credential.
   ON o.author_type = 'service_account' AND o.author_id = sa.id -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 WHERE o.document_id = $1 AND o.seq > $2 AND o.seq <= $3
-GROUP BY o.author_type, o.author_id, (o.author_via <> '' OR o.author_type = 'service_account'), u.email, u.name, sa.name, u.picture_url
+GROUP BY o.author_type, o.author_id, (o.author_via <> '' OR o.author_type = 'service_account'), u.email, u.name, sa.name, u.picture_url -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 ORDER BY max(o.seq) DESC
 `
 

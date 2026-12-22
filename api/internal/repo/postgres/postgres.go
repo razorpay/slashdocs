@@ -805,9 +805,17 @@ func (s *Store) DeleteCommentReaction(ctx context.Context, commentID string, p a
 }
 
 func (s *Store) MarkCommentThreadRead(ctx context.Context, documentID, threadID string, reader auth.Principal) error {
-	marked, err := s.q.MarkCommentThreadRead(ctx, dbsqlc.MarkCommentThreadReadParams{
-		PrincipalType: string(reader.Type), PrincipalID: reader.ID, ReaderIsAgent: reader.IsAgent(), ThreadID: threadID, DocumentID: documentID,
-	})
+	var marked int64
+	var err error
+	if reader.IsAgent() {
+		marked, err = s.q.MarkCommentThreadAgentRead(ctx, dbsqlc.MarkCommentThreadAgentReadParams{
+			PrincipalType: string(reader.Type), PrincipalID: reader.ID, ThreadID: threadID, DocumentID: documentID,
+		})
+	} else {
+		marked, err = s.q.MarkCommentThreadRead(ctx, dbsqlc.MarkCommentThreadReadParams{
+			PrincipalType: string(reader.Type), PrincipalID: reader.ID, ThreadID: threadID, DocumentID: documentID,
+		})
+	}
 	if err == nil && marked == 0 {
 		return repo.ErrNotFound
 	}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -888,5 +889,150 @@ func TestWatchCommentsWakesOnApprovalRevocation(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for watch_comments to wake on approval revocation")
+	}
+}
+
+func TestMCPOversizedDuplicateMethodKeyRejected(t *testing.T) {
+	e := newAgentCallbackTestEnv(t)
+	pad := strings.Repeat("x", (64<<10)+4096)
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "duplicate method key with subscriptions/listen last",
+			body: fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","pad":%q,"method":"subscriptions/listen","params":{"notifications":{"resourceSubscriptions":["slashdocs://documents/%s/comments"]}}}`, pad, e.doc.ID),
+		},
+		{
+			name: "duplicate method key with unicode escape last",
+			body: fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","pad":%q,"method":"subscriptions\u002flisten","params":{"notifications":{"resourceSubscriptions":["slashdocs://documents/%s/comments"]}}}`, pad, e.doc.ID),
+		},
+		{
+			name: "case-folded METHOD key after tools/call",
+			body: fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"tools/call","pad":%q,"METHOD":"events/stream","params":{"name":"document.comment.created","arguments":{"document_id":%q}}}`, pad, e.doc.ID),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := do(t, e.h, http.MethodPost, "/mcp", tc.body, map[string]string{
+				"Authorization":        "Bearer " + e.mcpToken,
+				"Content-Type":         "application/json",
+				"Accept":               "application/json, text/event-stream",
+				"Mcp-Protocol-Version": mcp.LATEST_PROTOCOL_VERSION,
+				"Mcp-Method":           "tools/call",
+			})
+			if rr.Code != http.StatusBadRequest {
+				t.Fatalf("expected HTTP 400 INVALID_REQUEST, got %d: %s", rr.Code, rr.Body.String())
+			}
+			if !strings.Contains(rr.Body.String(), "-32600") {
+				t.Fatalf("expected JSON-RPC INVALID_REQUEST (-32600), got: %s", rr.Body.String())
+			}
+		})
+	}
+}
+
+func TestWatchCommentsClampsFutureCursor(t *testing.T) {
+	e := newAgentCallbackTestEnv(t)
+
+	done := make(chan map[string]any, 1)
+	go func() {
+		rr := callMCPToolHTTP(t, e.mcpOAuthTestEnv, e.mcpToken, "watch_comments", map[string]any{
+			"document_id":     e.doc.ID,
+			"cursor":          "rev:999999",
+			"settle_seconds":  0,
+			"timeout_seconds": 5,
+		})
+		done <- mustMCPObject(t, assertMCPToolOK(t, rr, `"status"`))
+	}()
+
+	time.Sleep(150 * time.Millisecond)
+	createResp := do(t, e.h, http.MethodPost, "/v1/documents/"+e.doc.ID+"/comments",
+		`{"version_id":"`+e.ver.ID+`","body":"Please clarify section 2","anchor":{"quote":"Latency budget is 200ms."}}`,
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin, "Content-Type": "application/json"})
+	assertStatus(t, createResp, http.StatusCreated)
+
+	select {
+	case got := <-done:
+		if got["status"] != "feedback" {
+			t.Fatalf("expected status=feedback after clamping future cursor, got %#v", got)
+		}
+		if truncated, _ := got["truncated"].(bool); !truncated {
+			t.Fatalf("expected truncated=true when cursor exceeded current revision, got %#v", got)
+		}
+		threads, _ := got["threads"].([]any)
+		if len(threads) != 1 {
+			t.Fatalf("expected 1 human thread after clamp, got %#v", got["threads"])
+		}
+		if cursor, _ := got["cursor"].(string); cursor == "rev:999999" {
+			t.Fatalf("expected clamped cursor < rev:999999, got %q", cursor)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for watch_comments to recover from future cursor")
+	}
+}
+
+func TestWatchCommentsPrunesResolvedAndDeletedDuringSettle(t *testing.T) {
+	e := newAgentCallbackTestEnv(t)
+
+	// Capture live edge cursor before starting watch.
+	docObj := mustMCPObject(t, assertMCPToolOK(t, callMCPToolHTTP(t, e.mcpOAuthTestEnv, e.mcpToken, "get_document", map[string]any{
+		"document_id": e.doc.ID,
+	}), `"cursor"`))
+	cursor, _ := docObj["cursor"].(string)
+
+	done := make(chan map[string]any, 1)
+	go func() {
+		rr := callMCPToolHTTP(t, e.mcpOAuthTestEnv, e.mcpToken, "watch_comments", map[string]any{
+			"document_id":     e.doc.ID,
+			"cursor":          cursor,
+			"settle_seconds":  0.6,
+			"timeout_seconds": 1.2,
+		})
+		done <- mustMCPObject(t, assertMCPToolOK(t, rr, `"status"`))
+	}()
+
+	time.Sleep(120 * time.Millisecond)
+
+	// 1. Human posts a comment and resolves it before settle_seconds elapses.
+	c1Resp := do(t, e.h, http.MethodPost, "/v1/documents/"+e.doc.ID+"/comments",
+		`{"version_id":"`+e.ver.ID+`","body":"Never mind, resolving this","anchor":{"quote":"Latency budget is 200ms."}}`,
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin, "Content-Type": "application/json"})
+	assertStatus(t, c1Resp, http.StatusCreated)
+	var c1 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(c1Resp.Body.Bytes(), &c1)
+
+	resResp := do(t, e.h, http.MethodPatch, "/v1/documents/"+e.doc.ID+"/comments/"+c1.ID,
+		`{"status":"resolved"}`,
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin, "Content-Type": "application/json"})
+	assertStatus(t, resResp, http.StatusOK)
+
+	// 2. Human posts a second comment and deletes it before settle_seconds elapses.
+	c2Resp := do(t, e.h, http.MethodPost, "/v1/documents/"+e.doc.ID+"/comments",
+		`{"version_id":"`+e.ver.ID+`","body":"Accidental comment","anchor":{"quote":"Latency budget is 200ms."}}`,
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin, "Content-Type": "application/json"})
+	assertStatus(t, c2Resp, http.StatusCreated)
+	var c2 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(c2Resp.Body.Bytes(), &c2)
+
+	delResp := do(t, e.h, http.MethodDelete, "/v1/documents/"+e.doc.ID+"/comments/"+c2.ID, "",
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin})
+	assertStatus(t, delResp, http.StatusNoContent)
+
+	select {
+	case got := <-done:
+		if got["status"] != "timeout" {
+			t.Fatalf("expected status=timeout after all comments were withdrawn during settle, got %#v", got)
+		}
+		if threads, _ := got["threads"].([]any); len(threads) != 0 {
+			t.Fatalf("expected 0 threads after resolve/delete during settle, got %#v", threads)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("timed out waiting for watch_comments after withdrawn comments")
 	}
 }

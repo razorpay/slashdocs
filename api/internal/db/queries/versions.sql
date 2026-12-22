@@ -180,7 +180,7 @@ LEFT JOIN service_accounts sa -- nosemgrep: detected-google-gcm-service-account 
   -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type, not a Google credential.
   ON o.author_type = 'service_account' AND o.author_id = sa.id -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 WHERE o.document_id = @document_id AND o.seq > @after_seq AND o.seq <= @to_seq
-GROUP BY o.author_type, o.author_id, (o.author_via <> '' OR o.author_type = 'service_account'), u.email, u.name, sa.name, u.picture_url
+GROUP BY o.author_type, o.author_id, (o.author_via <> '' OR o.author_type = 'service_account'), u.email, u.name, sa.name, u.picture_url -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 ORDER BY max(o.seq) DESC;
 
 -- name: GetVersionPreview :one
@@ -271,7 +271,7 @@ SELECT EXISTS (
     AND (
       author_type <> @author_type
       OR author_id <> @author_id
-      OR (author_via <> '' OR author_type = 'service_account') <> @author_is_agent::bool
+      OR (author_via <> '' OR author_type = 'service_account') <> @author_is_agent::bool -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
     )
 )::bool;
 

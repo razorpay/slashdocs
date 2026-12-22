@@ -88,6 +88,13 @@ type Comment struct {
 	AuthorAgentName    string
 }
 
+type CommentAgentRead struct {
+	ThreadID      string
+	PrincipalType string
+	PrincipalID   string
+	ReadAt        pgtype.Timestamptz
+}
+
 // Structured principals mentioned in comment bodies. Mention metadata grants no access; future notification delivery must re-check effective document access and apply rate limits.
 type CommentMention struct {
 	CommentID     string
@@ -140,7 +147,6 @@ type CommentRead struct {
 	PrincipalType string
 	PrincipalID   string
 	ReadAt        pgtype.Timestamptz
-	ReaderIsAgent bool
 }
 
 type Document struct {

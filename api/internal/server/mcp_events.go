@@ -406,6 +406,7 @@ type mcpWatchSession struct {
 	leavePresence     bool
 	liveEvents        <-chan repo.DocumentKVEvent
 	lastRev           int64
+	truncated         bool
 	changedIDs        map[string][]string
 	collected         []commentResponse
 	decisions         []approvalListItem
@@ -492,6 +493,13 @@ func (s *mcpWatchSession) resetSettleFor(d time.Duration) {
 	s.settleTimer.Reset(d)
 }
 
+func (s *mcpWatchSession) stopSettle() {
+	if s.settleTimer != nil {
+		s.settleTimer.Stop()
+	}
+	s.settleCh = nil
+}
+
 func (s *mcpWatchSession) resetSettle() {
 	if s.args.settleSecs <= 0 {
 		return
@@ -526,6 +534,18 @@ func (s *mcpWatchSession) initCursorAndBacklog() (*mcp.CallToolResult, error) {
 	if s.args.afterRaw == "" {
 		return s.initLiveEdgeAndPending()
 	}
+	currentRev, err := s.api.handlers.deps.repository.CurrentDocumentKVRevision(s.watchCtx, s.args.docID)
+	if err != nil {
+		return mcp.NewToolResultError("could not read document revision: " + err.Error()), nil
+	}
+	if s.args.afterRev > currentRev {
+		// Clamp cursors past the document's high-water mark (matching
+		// events/stream and events/poll) so subsequent live events are never
+		// dropped by ev.Revision <= s.lastRev.
+		s.lastRev = currentRev
+		s.truncated = true
+		return nil, nil
+	}
 	s.lastRev = s.args.afterRev
 	return s.drainInitialBacklog()
 }
@@ -550,7 +570,7 @@ func (s *mcpWatchSession) initLiveEdgeAndPending() (*mcp.CallToolResult, error) 
 	s.advanceRevisionPastPending(pendingMsgByThread)
 	s.pres.SetStatus(s.watchCtx, agentStatusWorking, pending[0].ID)
 	s.leavePresence = false
-	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, pending, s.changedIDs, nil, nil, false)
+	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, pending, s.changedIDs, nil, nil, false, false)
 }
 
 func (s *mcpWatchSession) indexPendingThreads(pending []commentResponse) map[string]map[string]bool {
@@ -614,7 +634,7 @@ func (s *mcpWatchSession) drainInitialBacklog() (*mcp.CallToolResult, error) {
 		remaining := time.Duration(s.args.settleSecs*float64(time.Second)) - time.Since(s.latestCollectedAt)
 		if remaining <= 0 {
 			s.markWorkingIfCollected(s.watchCtx)
-			return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+			return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 		}
 		s.resetSettleFor(remaining)
 	}
@@ -627,7 +647,60 @@ func (s *mcpWatchSession) returnGapResult(capped bool) (*mcp.CallToolResult, err
 	if !s.hasCollectedFeedback() {
 		status = "resync_required"
 	}
-	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, status, s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, capped)
+	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, status, s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, capped, s.truncated)
+}
+
+func (s *mcpWatchSession) pruneCollectedThread(threadID string) {
+	if threadID == "" {
+		return
+	}
+	s.collected = slices.DeleteFunc(s.collected, func(c commentResponse) bool { return c.ID == threadID })
+	delete(s.changedIDs, threadID)
+	if len(s.collected) == 0 {
+		s.latestCollectedAt = time.Time{}
+		s.stopSettle()
+	}
+}
+
+func (s *mcpWatchSession) handleDeletedCommentEvent(ce commentEvent) {
+	if ce.Thread == nil || ce.Thread.Status == commentStatusResolved || ce.CommentID == "" || ce.CommentID == ce.ID {
+		s.pruneCollectedThread(ce.ID)
+		return
+	}
+	latest := findChangedMessage(ce.Thread, "")
+	if latest == nil || !matchesAuthorFilter(s.args.authorFilter, latest.Author, s.principal, s.doc) ||
+		(!s.args.includeAgent && (latest.Author.Agent || latest.Author.Type == auth.PrincipalServiceAccount)) {
+		s.pruneCollectedThread(ce.ID)
+		return
+	}
+	if ids, ok := s.changedIDs[ce.ID]; ok {
+		remaining := slices.DeleteFunc(ids, func(id string) bool { return id == ce.CommentID })
+		if len(remaining) == 0 {
+			s.pruneCollectedThread(ce.ID)
+			return
+		}
+		s.changedIDs[ce.ID] = remaining
+	}
+	if slices.ContainsFunc(s.collected, func(c commentResponse) bool { return c.ID == ce.ID }) {
+		s.collected = upsertThread(s.collected, *ce.Thread)
+	}
+}
+
+func (s *mcpWatchSession) handleWithdrawnCommentEvent(ev repo.DocumentKVEvent) bool {
+	var ce commentEvent
+	if len(ev.Data) == 0 || json.Unmarshal(ev.Data, &ce) != nil || ce.ID == "" {
+		return false
+	}
+	if ce.Action == "deleted" {
+		s.handleDeletedCommentEvent(ce)
+		return true
+	}
+	agentReplied := !s.args.includeAgent && ev.UpdatedBy != nil && ev.UpdatedBy.ID != "" && ev.UpdatedBy.IsAgent() && ce.Action == "replied"
+	if ce.Action == "resolved" || agentReplied {
+		s.pruneCollectedThread(ce.ID)
+		return true
+	}
+	return false
 }
 
 func (s *mcpWatchSession) handleEvent(ev repo.DocumentKVEvent) bool {
@@ -645,6 +718,9 @@ func (s *mcpWatchSession) handleEvent(ev repo.DocumentKVEvent) bool {
 }
 
 func (s *mcpWatchSession) handleCommentEvent(ev repo.DocumentKVEvent) bool {
+	if s.handleWithdrawnCommentEvent(ev) {
+		return false
+	}
 	payload, ok := s.api.handlers.buildCommentEventPayload(s.doc, s.principal, ev, s.args.includeAgent, s.args.authorFilter)
 	if !ok || payload.Thread == nil {
 		return false
@@ -745,10 +821,10 @@ func (s *mcpWatchSession) checkAccess() (revoked bool, transientErr error) {
 func (s *mcpWatchSession) accessErrorResult() (*mcp.CallToolResult, error) {
 	revoked, transient := s.checkAccess()
 	if revoked {
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "access_revoked", s.lastRev, nil, nil, nil, nil, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "access_revoked", s.lastRev, nil, nil, nil, nil, false, s.truncated)
 	}
 	if transient != nil {
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, nil, nil, nil, nil, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, nil, nil, nil, nil, false, s.truncated)
 	}
 	return nil, nil
 }
@@ -762,8 +838,12 @@ func (s *mcpWatchSession) runLoop() (*mcp.CallToolResult, error) {
 		case <-s.watchCtx.Done():
 			return s.handleTimeoutOrCancel()
 		case <-s.settleCh:
+			s.settleCh = nil
+			if !s.hasCollectedFeedback() {
+				continue
+			}
 			s.markWorkingIfCollected(s.watchCtx)
-			return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+			return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 		case <-s.folderCheckCh:
 			s.folderCheckCh = nil
 			if res, err := s.accessErrorResult(); res != nil || err != nil {
@@ -788,9 +868,9 @@ func (s *mcpWatchSession) handleTimeoutOrCancel() (*mcp.CallToolResult, error) {
 		if clientAlive {
 			s.markWorkingIfCollected(s.parentCtx)
 		}
-		return s.api.watchFeedbackResult(context.WithoutCancel(s.parentCtx), s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+		return s.api.watchFeedbackResult(context.WithoutCancel(s.parentCtx), s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 	}
-	return s.api.watchFeedbackResult(context.WithoutCancel(s.parentCtx), s.doc, s.pres.session, "timeout", s.lastRev, nil, nil, nil, nil, false)
+	return s.api.watchFeedbackResult(context.WithoutCancel(s.parentCtx), s.doc, s.pres.session, "timeout", s.lastRev, nil, nil, nil, nil, false, s.truncated)
 }
 
 func (s *mcpWatchSession) handleLiveEvent(ev repo.DocumentKVEvent, ok bool) (*mcp.CallToolResult, error) {
@@ -818,7 +898,7 @@ func (s *mcpWatchSession) handleLiveEvent(ev repo.DocumentKVEvent, ok bool) (*mc
 	}
 	if s.handleEvent(ev) {
 		s.markWorkingIfCollected(s.watchCtx)
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 	}
 	return nil, nil
 }
@@ -828,19 +908,19 @@ func (s *mcpWatchSession) handleLiveChannelClosed() (*mcp.CallToolResult, error)
 		if s.parentCtx.Err() == nil {
 			s.markWorkingIfCollected(s.watchCtx)
 		}
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "feedback", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 	}
 	revoked, _ := s.checkAccess()
 	if revoked {
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "access_revoked", s.lastRev, nil, nil, nil, nil, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "access_revoked", s.lastRev, nil, nil, nil, nil, false, s.truncated)
 	}
-	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, nil, nil, nil, nil, false)
+	return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, nil, nil, nil, nil, false, s.truncated)
 }
 
 func (s *mcpWatchSession) fillEventGap() (*mcp.CallToolResult, error) {
 	immediate, capped, err := s.drainGap()
 	if err != nil {
-		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false)
+		return s.api.watchFeedbackResult(s.watchCtx, s.doc, s.pres.session, "server_error", s.lastRev, s.collected, s.changedIDs, s.decisions, s.lastApprovalEv, false, s.truncated)
 	}
 	if immediate || capped {
 		return s.returnGapResult(capped)
@@ -897,7 +977,7 @@ func (a mcpAPIAdapter) watchFeedbackResult(
 	changedIDs map[string][]string,
 	decisions []approvalListItem,
 	approvalEv *approvalStreamEvent,
-	hasMore bool,
+	hasMore, truncated bool,
 ) (*mcp.CallToolResult, error) {
 	if threads == nil {
 		threads = []commentResponse{}
@@ -932,6 +1012,9 @@ func (a mcpAPIAdapter) watchFeedbackResult(
 	}
 	if hasMore {
 		payload["has_more"] = true
+	}
+	if truncated {
+		payload["truncated"] = true
 	}
 	return mcp.NewToolResultJSON(payload)
 }
@@ -1114,36 +1197,27 @@ func probeMCPRequestBody(w *mcpResponseWriter, r *http.Request, headerMethod str
 }
 
 func handleOversizedMCPBody(w *mcpResponseWriter, r *http.Request, headerMethod string, bodyCopy []byte, observation *mcpMetricObservation) bool {
-	// Fast-path for legitimate large tool calls (e.g. create_document with
-	// multi-MiB HTML) whose "method" field is already visible in the first
-	// 64 KiB as a non-event RPC like "tools/call".
 	if isInterceptedMCPMethod(headerMethod) {
 		writeMCPJSONRPCError(w, r, nil, mcp.INVALID_REQUEST, "event and subscription control requests must be <= 64 KiB")
 		observation.observeRequest("events", "protocol_error")
 		return true
 	}
-	if peekMethod := peekJSONMethod(bodyCopy); peekMethod != "" && !isInterceptedMCPMethod(peekMethod) {
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{
-			Reader: io.MultiReader(bytes.NewReader(bodyCopy), r.Body),
-			Closer: r.Body,
-		}
-		return false
-	}
-	// Adversarial padding before "method" (e.g. >64 KiB whitespace/params
-	// before "method":"subscriptions\u002flisten"): buffer within the
-	// transport cap and inspect the decoded method so subscriptions/listen
-	// can NEVER fall through to mcp-go's unguarded handler.
+	// Always read the full bounded request body (capped at maxMCPRequestBytes)
+	// before deciding whether it can pass through to mcp-go. A prefix-only peek
+	// cannot catch duplicate top-level "method" keys (where encoding/json uses
+	// the last value), case-folded key variants, or >64 KiB padding before
+	// "method":"subscriptions/listen".
 	rest, readErr := io.ReadAll(io.LimitReader(r.Body, maxMCPRequestBytes-int64(len(bodyCopy))+1))
 	bodyCopy = append(bodyCopy, rest...)
-	r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
 	if readErr != nil || int64(len(bodyCopy)) > maxMCPRequestBytes {
+		// Clear r.Body so mcp-go cannot decode a truncated payload before the
+		// outer transport handler rejects tooLarge / readErr.
+		r.Body = io.NopCloser(bytes.NewReader(nil))
 		return false
 	}
+	r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
 	var env mcpRPCEnvelope
-	if json.Unmarshal(bodyCopy, &env) == nil && isInterceptedMCPMethod(env.Method) {
+	if (json.Unmarshal(bodyCopy, &env) == nil && isInterceptedMCPMethod(env.Method)) || hasInterceptedTopLevelMethod(bodyCopy) {
 		writeMCPJSONRPCError(w, r, nil, mcp.INVALID_REQUEST, "event and subscription control requests must be <= 64 KiB")
 		observation.observeRequest("events", "protocol_error")
 		return true
@@ -1220,46 +1294,40 @@ func (a mcpAPIAdapter) maybeHandleMCPEventsOrSubscriptions(
 	}
 }
 
-// peekJSONMethod scans the top-level JSON keys in a prefix buffer for "method"
-// using encoding/json tokenization (properly decoding Unicode escapes).
-func peekJSONMethod(prefix []byte) string {
-	dec := json.NewDecoder(bytes.NewReader(prefix))
+// hasInterceptedTopLevelMethod scans every top-level key in a JSON object
+// (matching case-insensitively like encoding/json) and returns true if any
+// top-level "method" entry decodes to an intercepted events/* or
+// subscriptions/listen method.
+func hasInterceptedTopLevelMethod(body []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(body))
 	tok, err := dec.Token()
 	if err != nil {
-		return ""
+		return false
 	}
-	delim, ok := tok.(json.Delim)
-	if !ok || delim != '{' {
-		return ""
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return false
 	}
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
-			return ""
+			return false
 		}
 		key, ok := keyTok.(string)
 		if !ok {
-			return ""
+			return false
 		}
-		if key == "method" {
-			valTok, err := dec.Token()
-			if err != nil {
-				return ""
+		var rawVal json.RawMessage
+		if err := dec.Decode(&rawVal); err != nil {
+			return false
+		}
+		if strings.EqualFold(key, "method") {
+			var method string
+			if json.Unmarshal(rawVal, &method) == nil && isInterceptedMCPMethod(method) {
+				return true
 			}
-			method, _ := valTok.(string)
-			return method
-		}
-		// Skip simple scalar values; bail if we hit a large object/array
-		// (like "params") before seeing "method".
-		valTok, err := dec.Token()
-		if err != nil {
-			return ""
-		}
-		if d, isDelim := valTok.(json.Delim); isDelim && (d == '{' || d == '[') {
-			return ""
 		}
 	}
-	return ""
+	return false
 }
 
 func writeMCPJSONRPCResult(w http.ResponseWriter, id any, result any) {

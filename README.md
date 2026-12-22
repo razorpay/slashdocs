@@ -33,7 +33,8 @@ Instead of pasting giant reports into chat, give the work a shared home where yo
 - History of versions, with preview and restore. One sitting of typing is one version
 - Approvals: owners ask people or bots to approve, and a changed document asks them again
 - An inbox in the header for approval requests and threads that wait on you
-- `slashdocs docs wait`, which returns the review feedback to an agent when the reviewer stops writing
+- Separate human and agent attribution across comments, replies, reactions, version history, approvals, inbox, and live presence — readers see when an agent is watching a document or actively addressing a thread
+- Real-time push comment callbacks with zero polling: `slashdocs docs watch` (WebSocket with SSE fallback and `--exec` callbacks), upgraded push-backed `slashdocs docs wait`, and MCP push events (`events/stream`, `subscriptions/listen`, `watch_comments`)
 - Search with `title:`, `from:`, `in:`, `label:` and date modifiers, folders with sharing, and labels
 - [Slack or Google Chat notifications, personal mute controls, and comment/heading links](docs/comment-notifications.md)
 - [Slack link previews](docs/comment-notifications.md#slack-link-previews) and a signed [webhook for approval events](docs/self-hosting.md#approval-events)
@@ -154,7 +155,14 @@ No slashdocs CLI or local MCP bridge is involved. Unattended agents can instead
 send a slashdocs service-account key as a bearer token.
 
 The MCP surface covers document, version, comment, sharing, approval, and
-folder workflows, plus management of existing service accounts. Creating service
+folder workflows, plus management of existing service accounts. For real-time
+comment callbacks without polling, the server implements the SEP-3415
+`io.modelcontextprotocol/events` extension (`events/list`, `events/stream`,
+`events/poll` on `document.comment.created`, `document.feedback`, and
+`document.updated`), MCP `2026-07-28` `subscriptions/listen` on
+`slashdocs://documents/{document_id}` and
+`slashdocs://documents/{document_id}/comments`, and push-backed
+`watch_comments` / `set_agent_status` tools. Creating service
 accounts or bearer keys is intentionally not exposed over MCP; mint those
 credentials in the web application or CLI. Client-local operations such as
 installing or updating the CLI, switching local contexts, or opening a browser
@@ -183,7 +191,9 @@ slashdocs docs comments list doc_123
 slashdocs docs comments create doc_123 --quote "important text" --body "Please clarify this."
 slashdocs docs comments create doc_123 --target chart --x 0.5 --y 0.2 --body "Label this axis."
 slashdocs docs comments resolve doc_123 cmt_123
-slashdocs docs wait doc_123
+slashdocs docs watch doc_123                      # live NDJSON stream of human comments & decisions
+slashdocs docs watch doc_123 --exec './handle.sh' # invoke a callback command on each human batch
+slashdocs docs wait doc_123                       # block until one settled batch of feedback arrives
 ```
 
 Use `--json` for structured output:

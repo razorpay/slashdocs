@@ -16,7 +16,7 @@ func (s *Store) Inbox(ctx context.Context, p auth.Principal, offset int) ([]repo
 		-- counts as reading earlier messages.
 		SELECT thread_id, max(said) AS said FROM (
 			SELECT root_comment_id AS thread_id,
-				CASE WHEN (author_via <> '' OR author_type = 'service_account') = $5 THEN created_at ELSE NULL END AS said
+				CASE WHEN (author_via <> '' OR author_type = 'service_account') = $5 THEN created_at ELSE NULL END AS said -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 			FROM comments
 			WHERE author_type=$1 AND author_id=$2
 			UNION ALL
@@ -34,9 +34,10 @@ func (s *Store) Inbox(ctx context.Context, p auth.Principal, offset int) ([]repo
 		FROM mine
 		JOIN comments t ON t.id=mine.thread_id AND t.status='open'
 		JOIN comments c ON c.document_id=t.document_id AND c.root_comment_id=t.id
-			AND NOT (c.author_type=$1 AND c.author_id=$2 AND (c.author_via <> '' OR c.author_type = 'service_account') = $5)
-		LEFT JOIN comment_reads r ON r.thread_id=t.id AND r.principal_type=$1 AND r.principal_id=$2 AND r.reader_is_agent=$5
-		WHERE c.created_at > COALESCE(GREATEST(r.read_at, mine.said), '-infinity')
+			AND NOT (c.author_type=$1 AND c.author_id=$2 AND (c.author_via <> '' OR c.author_type = 'service_account') = $5) -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
+		LEFT JOIN comment_reads hr ON NOT $5 AND hr.thread_id=t.id AND hr.principal_type=$1 AND hr.principal_id=$2
+		LEFT JOIN comment_agent_reads ar ON $5 AND ar.thread_id=t.id AND ar.principal_type=$1 AND ar.principal_id=$2
+		WHERE c.created_at > COALESCE(GREATEST(COALESCE(ar.read_at, hr.read_at), mine.said), '-infinity')
 		ORDER BY t.id, c.created_at DESC
 	), approvals AS (
 		-- Each document that the principal approves, with no decision of

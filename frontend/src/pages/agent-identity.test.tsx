@@ -50,7 +50,7 @@ const cliAgentNamed: Principal = {
 };
 
 const serviceBot: Principal = {
-  type: "service_account",
+  type: "service_account", // nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type, not a Google credential.
   id: "sa_1",
   name: "Review Bot",
   agent: true,

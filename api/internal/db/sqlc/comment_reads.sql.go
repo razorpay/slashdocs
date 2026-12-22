@@ -12,24 +12,29 @@ import (
 const listUnreadCommentThreads = `-- name: ListUnreadCommentThreads :many
 SELECT DISTINCT c.root_comment_id
 FROM comments c
-LEFT JOIN comment_reads r
-  ON r.thread_id = c.root_comment_id
-  AND r.principal_type = $1
-  AND r.principal_id = $2
-  AND r.reader_is_agent = $3::bool
+LEFT JOIN comment_reads hr
+  ON NOT $1::bool
+  AND hr.thread_id = c.root_comment_id
+  AND hr.principal_type = $2
+  AND hr.principal_id = $3
+LEFT JOIN comment_agent_reads ar
+  ON $1::bool
+  AND ar.thread_id = c.root_comment_id
+  AND ar.principal_type = $2
+  AND ar.principal_id = $3
 WHERE c.document_id = $4
   AND NOT (
-    c.author_type = $1
-    AND c.author_id = $2
-    AND (c.author_via <> '' OR c.author_type = 'service_account') = $3::bool
+    c.author_type = $2
+    AND c.author_id = $3
+    AND (c.author_via <> '' OR c.author_type = 'service_account') = $1::bool -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
   )
-  AND (r.read_at IS NULL OR c.created_at > r.read_at)
+  AND (COALESCE(ar.read_at, hr.read_at) IS NULL OR c.created_at > COALESCE(ar.read_at, hr.read_at))
 `
 
 type ListUnreadCommentThreadsParams struct {
+	ReaderIsAgent bool
 	PrincipalType string
 	PrincipalID   string
-	ReaderIsAgent bool
 	DocumentID    string
 }
 
@@ -38,9 +43,9 @@ type ListUnreadCommentThreadsParams struct {
 // as an agent), newer than the reader's read time.
 func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCommentThreadsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listUnreadCommentThreads,
+		arg.ReaderIsAgent,
 		arg.PrincipalType,
 		arg.PrincipalID,
-		arg.ReaderIsAgent,
 		arg.DocumentID,
 	)
 	if err != nil {
@@ -61,30 +66,57 @@ func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCo
 	return items, nil
 }
 
-const markCommentThreadRead = `-- name: MarkCommentThreadRead :execrows
-INSERT INTO comment_reads(thread_id, principal_type, principal_id, reader_is_agent)
-SELECT c.id, $1, $2, $3::bool
+const markCommentThreadAgentRead = `-- name: MarkCommentThreadAgentRead :execrows
+INSERT INTO comment_agent_reads(thread_id, principal_type, principal_id)
+SELECT c.id, $1, $2
 FROM comments c
-WHERE c.id = $4 AND c.document_id = $5 AND c.parent_comment_id IS NULL
-ON CONFLICT (thread_id, principal_type, principal_id, reader_is_agent) DO UPDATE SET read_at = now()
+WHERE c.id = $3 AND c.document_id = $4 AND c.parent_comment_id IS NULL
+ON CONFLICT (thread_id, principal_type, principal_id) DO UPDATE SET read_at = now()
+`
+
+type MarkCommentThreadAgentReadParams struct {
+	PrincipalType string
+	PrincipalID   string
+	ThreadID      string
+	DocumentID    string
+}
+
+// Tracks agent read marks separately from human web-UI reads without altering
+// comment_reads's primary key.
+func (q *Queries) MarkCommentThreadAgentRead(ctx context.Context, arg MarkCommentThreadAgentReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markCommentThreadAgentRead,
+		arg.PrincipalType,
+		arg.PrincipalID,
+		arg.ThreadID,
+		arg.DocumentID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markCommentThreadRead = `-- name: MarkCommentThreadRead :execrows
+INSERT INTO comment_reads(thread_id, principal_type, principal_id)
+SELECT c.id, $1, $2
+FROM comments c
+WHERE c.id = $3 AND c.document_id = $4 AND c.parent_comment_id IS NULL
+ON CONFLICT (thread_id, principal_type, principal_id) DO UPDATE SET read_at = now()
 `
 
 type MarkCommentThreadReadParams struct {
 	PrincipalType string
 	PrincipalID   string
-	ReaderIsAgent bool
 	ThreadID      string
 	DocumentID    string
 }
 
 // Only a root comment of the named document takes a read mark, so a reply id
-// or a thread of another document marks nothing. Read state is tracked
-// separately for a person in the web UI vs an agent acting on their behalf.
+// or a thread of another document marks nothing.
 func (q *Queries) MarkCommentThreadRead(ctx context.Context, arg MarkCommentThreadReadParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markCommentThreadRead,
 		arg.PrincipalType,
 		arg.PrincipalID,
-		arg.ReaderIsAgent,
 		arg.ThreadID,
 		arg.DocumentID,
 	)
