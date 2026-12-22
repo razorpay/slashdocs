@@ -983,12 +983,13 @@ func TestWatchCommentsPrunesResolvedAndDeletedDuringSettle(t *testing.T) {
 	cursor, _ := docObj["cursor"].(string)
 
 	done := make(chan map[string]any, 1)
+	started := time.Now()
 	go func() {
 		rr := callMCPToolHTTP(t, e.mcpOAuthTestEnv, e.mcpToken, "watch_comments", map[string]any{
 			"document_id":     e.doc.ID,
 			"cursor":          cursor,
-			"settle_seconds":  0.6,
-			"timeout_seconds": 1.2,
+			"settle_seconds":  0.3,
+			"timeout_seconds": 6,
 		})
 		done <- mustMCPObject(t, assertMCPToolOK(t, rr, `"status"`))
 	}()
@@ -1024,15 +1025,42 @@ func TestWatchCommentsPrunesResolvedAndDeletedDuringSettle(t *testing.T) {
 		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin})
 	assertStatus(t, delResp, http.StatusNoContent)
 
+	// Wait past the original settle window to prove withdrawn comments do not
+	// fire early, then post a 3rd comment and verify resetSettleFor re-arms
+	// settleCh (returning after 0.3s instead of waiting for the 6s timeout).
+	time.Sleep(450 * time.Millisecond)
 	select {
 	case got := <-done:
-		if got["status"] != "timeout" {
-			t.Fatalf("expected status=timeout after all comments were withdrawn during settle, got %#v", got)
+		t.Fatalf("watch_comments returned early for withdrawn comments: %#v", got)
+	default:
+	}
+
+	c3Resp := do(t, e.h, http.MethodPost, "/v1/documents/"+e.doc.ID+"/comments",
+		`{"version_id":"`+e.ver.ID+`","body":"Real follow-up after stopSettle","anchor":{"quote":"Latency budget is 200ms."}}`,
+		map[string]string{"Cookie": e.cookie, "Origin": mcpTestOrigin, "Content-Type": "application/json"})
+	assertStatus(t, c3Resp, http.StatusCreated)
+	var c3 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(c3Resp.Body.Bytes(), &c3)
+
+	select {
+	case got := <-done:
+		if time.Since(started) > 3*time.Second {
+			t.Fatalf("watch_comments stalled until timeout (%s) instead of re-arming settleCh", time.Since(started))
 		}
-		if threads, _ := got["threads"].([]any); len(threads) != 0 {
-			t.Fatalf("expected 0 threads after resolve/delete during settle, got %#v", threads)
+		if got["status"] != "feedback" {
+			t.Fatalf("expected status=feedback for 3rd comment, got %#v", got)
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("timed out waiting for watch_comments after withdrawn comments")
+		threads, _ := got["threads"].([]any)
+		if len(threads) != 1 {
+			t.Fatalf("expected only the 3rd surviving thread (got %d): %#v", len(threads), threads)
+		}
+		t0, _ := threads[0].(map[string]any)
+		if t0["id"] != c3.ID {
+			t.Fatalf("expected thread %s, got %#v", c3.ID, t0["id"])
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for watch_comments settle timer to re-arm after stopSettle")
 	}
 }

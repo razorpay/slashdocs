@@ -481,21 +481,26 @@ func (s *mcpWatchSession) resetSettleFor(d time.Duration) {
 	}
 	if s.settleTimer == nil {
 		s.settleTimer = time.NewTimer(d)
-		s.settleCh = s.settleTimer.C
-		return
-	}
-	if !s.settleTimer.Stop() {
-		select {
-		case <-s.settleTimer.C:
-		default:
+	} else {
+		if !s.settleTimer.Stop() {
+			select {
+			case <-s.settleTimer.C:
+			default:
+			}
 		}
+		s.settleTimer.Reset(d)
 	}
-	s.settleTimer.Reset(d)
+	s.settleCh = s.settleTimer.C
 }
 
 func (s *mcpWatchSession) stopSettle() {
 	if s.settleTimer != nil {
-		s.settleTimer.Stop()
+		if !s.settleTimer.Stop() {
+			select {
+			case <-s.settleTimer.C:
+			default:
+			}
+		}
 	}
 	s.settleCh = nil
 }
@@ -1203,10 +1208,10 @@ func handleOversizedMCPBody(w *mcpResponseWriter, r *http.Request, headerMethod 
 		return true
 	}
 	// Always read the full bounded request body (capped at maxMCPRequestBytes)
-	// before deciding whether it can pass through to mcp-go. A prefix-only peek
-	// cannot catch duplicate top-level "method" keys (where encoding/json uses
-	// the last value), case-folded key variants, or >64 KiB padding before
-	// "method":"subscriptions/listen".
+	// before deciding whether it can pass through to mcp-go, then scan
+	// top-level keys in streaming O(1) extra memory (no second copy of params)
+	// so duplicate "method" keys, case-folded variants, and >64 KiB padding
+	// cannot smuggle intercepted methods past the 64 KiB guard.
 	rest, readErr := io.ReadAll(io.LimitReader(r.Body, maxMCPRequestBytes-int64(len(bodyCopy))+1))
 	bodyCopy = append(bodyCopy, rest...)
 	if readErr != nil || int64(len(bodyCopy)) > maxMCPRequestBytes {
@@ -1216,8 +1221,7 @@ func handleOversizedMCPBody(w *mcpResponseWriter, r *http.Request, headerMethod 
 		return false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
-	var env mcpRPCEnvelope
-	if (json.Unmarshal(bodyCopy, &env) == nil && isInterceptedMCPMethod(env.Method)) || hasInterceptedTopLevelMethod(bodyCopy) {
+	if hasInterceptedTopLevelMethod(bodyCopy) {
 		writeMCPJSONRPCError(w, r, nil, mcp.INVALID_REQUEST, "event and subscription control requests must be <= 64 KiB")
 		observation.observeRequest("events", "protocol_error")
 		return true
@@ -1294,10 +1298,53 @@ func (a mcpAPIAdapter) maybeHandleMCPEventsOrSubscriptions(
 	}
 }
 
+// skipJSONValue advances dec past a single JSON value (scalar, object, or
+// array) without allocating copies of large strings or nested subtrees.
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || (delim != '{' && delim != '[') {
+		return nil
+	}
+	depth := 1
+	for depth > 0 {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, isDelim := t.(json.Delim); isDelim {
+			switch d {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+	}
+	return nil
+}
+
+func inspectMethodToken(dec *json.Decoder) (bool, error) {
+	valTok, err := dec.Token()
+	if err != nil {
+		return false, err
+	}
+	if method, ok := valTok.(string); ok && isInterceptedMCPMethod(method) {
+		return true, nil
+	}
+	if d, isDelim := valTok.(json.Delim); isDelim && (d == '{' || d == '[') {
+		return false, skipRemainingContainer(dec)
+	}
+	return false, nil
+}
+
 // hasInterceptedTopLevelMethod scans every top-level key in a JSON object
-// (matching case-insensitively like encoding/json) and returns true if any
-// top-level "method" entry decodes to an intercepted events/* or
-// subscriptions/listen method.
+// (matching case-insensitively like encoding/json) in O(1) extra memory and
+// returns true if any top-level "method" entry decodes to an intercepted
+// events/* or subscriptions/listen method.
 func hasInterceptedTopLevelMethod(body []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	tok, err := dec.Token()
@@ -1316,18 +1363,40 @@ func hasInterceptedTopLevelMethod(body []byte) bool {
 		if !ok {
 			return false
 		}
-		var rawVal json.RawMessage
-		if err := dec.Decode(&rawVal); err != nil {
-			return false
-		}
 		if strings.EqualFold(key, "method") {
-			var method string
-			if json.Unmarshal(rawVal, &method) == nil && isInterceptedMCPMethod(method) {
+			intercepted, err := inspectMethodToken(dec)
+			if err != nil {
+				return false
+			}
+			if intercepted {
 				return true
 			}
+			continue
+		}
+		if err := skipJSONValue(dec); err != nil {
+			return false
 		}
 	}
 	return false
+}
+
+func skipRemainingContainer(dec *json.Decoder) error {
+	depth := 1
+	for depth > 0 {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, isDelim := t.(json.Delim); isDelim {
+			switch d {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+	}
+	return nil
 }
 
 func writeMCPJSONRPCResult(w http.ResponseWriter, id any, result any) {
