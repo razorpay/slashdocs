@@ -138,6 +138,17 @@ it("trusts the server's placement on the latest version only", () => {
   expect(screen.queryByText("Not found in this version")).not.toBeInTheDocument();
 });
 
+it("lets the bridge decide whether an open thread is lost, not the server", () => {
+  const openOrphan = thread("open-js", "open", {
+    current_placement: { status: "orphaned", confidence: 0, matched_text: "" },
+  });
+  renderList({ comments: [openOrphan] });
+  expect(screen.queryByText("Not found in this version")).not.toBeInTheDocument();
+  cleanup();
+  renderList({ comments: [openOrphan], unanchoredComments: new Set(["open-js"]) });
+  expect(screen.getByText("Not found in this version")).toBeInTheDocument();
+});
+
 it("marks a pin whose element is gone as moved, not as lost", () => {
   const moved = thread("moved", "open", {
     anchor: { quote: "", point: { label: "Pricing", x: -0.2, y: 0.5 } },
@@ -270,6 +281,42 @@ it("offers to move a moved pin to its author, in its thread", async () => {
   expect(screen.getByText("Moved: its element is gone")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Move pin" }));
   expect(setPlacingPin).toHaveBeenCalledWith("moved");
+});
+
+it("steps through open threads in document order from the thread popover", async () => {
+  const first = thread("c1", "open");
+  const second = thread("c2", "open");
+  const resolved = thread("c3", "resolved");
+  const jumpToComment = vi.fn();
+  const ctx = {
+    docId: "doc-1",
+    comments: [first, resolved, second],
+    commentPositions: new Map([
+      ["c2", { top: 40, bottom: 60 }],
+      ["c1", { top: 200, bottom: 220 }],
+    ]),
+    principal: author,
+    canEdit: false,
+    unanchoredComments: new Set<string>(),
+    movedPins: new Set<string>(),
+    readThread: vi.fn(),
+    jumpToComment,
+  } as unknown as DocContextValue;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <DocProvider value={ctx}>
+          <CommentThread c={first} onClose={vi.fn()} />
+        </DocProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  // c2 sits above c1 in the document, so c1 is 2 of 2.
+  expect(screen.getByText("2 of 2")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Previous comment" }));
+  expect(jumpToComment).toHaveBeenLastCalledWith("c2");
+  await userEvent.click(screen.getByRole("button", { name: "Next comment" }));
+  expect(jumpToComment).toHaveBeenLastCalledWith("c2");
 });
 
 it("tells how to start a thread", () => {
