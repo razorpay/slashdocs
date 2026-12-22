@@ -19,8 +19,13 @@ const fonts = `<link rel="preconnect" href="https://fonts.googleapis.com"><link 
 	`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..700;1,14..32,400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400..600&family=TASA+Orbiter:wght@500..800&display=swap">`
 
 // katex draws the math of a page, and loads only on a page that has math.
-const katex = `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">` +
-	`<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" onload="document.querySelectorAll('.math').forEach(function(e){katex.render(e.textContent,e,{displayMode:e.classList.contains('display'),throwOnError:false})})"></script>`
+// The integrity hashes pin the exact files of this KaTeX version, so a
+// changed file on the CDN does not run in the page: the math then stays as
+// text. Change the version and the hashes together.
+//
+//nolint:misspell // The base64 integrity hash contains the letters "teh".
+const katex = `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">` +
+	`<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous" onload="document.querySelectorAll('.math').forEach(function(e){katex.render(e.textContent,e,{displayMode:e.classList.contains('display'),throwOnError:false})})"></script>`
 
 // mermaid draws the diagrams of a page in the colors of the page, and again
 // when the reader's theme changes. It loads only on a page that has a
