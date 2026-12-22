@@ -78,6 +78,13 @@ it("reopens the same linked thread on a fresh navigation", async () => {
     { wrapper },
   );
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  // An in-place replace (e.g. toggling fullscreen or switching versions) must
+  // not reopen a thread the reader closed.
+  act(() => {
+    result.current("/d/doc_1?comment=cmt_same&fullscreen=1", { replace: true });
+  });
+  expect(open).toHaveBeenCalledTimes(1);
+  // A fresh push navigation to the same link reopens it.
   act(() => {
     result.current("/d/doc_1?comment=cmt_same");
   });

@@ -286,14 +286,16 @@ it("offers to move a moved pin to its author, in its thread", async () => {
 it("steps through open threads in document order from the thread popover", async () => {
   const first = thread("c1", "open");
   const second = thread("c2", "open");
+  const third = thread("c4", "open");
   const resolved = thread("c3", "resolved");
   const jumpToComment = vi.fn();
   const ctx = {
     docId: "doc-1",
-    comments: [first, resolved, second],
+    comments: [first, resolved, second, third],
     commentPositions: new Map([
       ["c2", { top: 40, bottom: 60 }],
       ["c1", { top: 200, bottom: 220 }],
+      ["c4", { top: 400, bottom: 420 }],
     ]),
     principal: author,
     canEdit: false,
@@ -311,12 +313,14 @@ it("steps through open threads in document order from the thread popover", async
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  // c2 sits above c1 in the document, so c1 is 2 of 2.
-  expect(screen.getByText("2 of 2")).toBeInTheDocument();
+  // Document order is c2 (40), c1 (200), c4 (400), so c1 is 2 of 3.
+  expect(screen.getByText("2 of 3")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Previous comment" }));
+  expect(jumpToComment).toHaveBeenCalledTimes(1);
   expect(jumpToComment).toHaveBeenLastCalledWith("c2");
   await userEvent.click(screen.getByRole("button", { name: "Next comment" }));
-  expect(jumpToComment).toHaveBeenLastCalledWith("c2");
+  expect(jumpToComment).toHaveBeenCalledTimes(2);
+  expect(jumpToComment).toHaveBeenLastCalledWith("c4");
 });
 
 it("tells how to start a thread", () => {
