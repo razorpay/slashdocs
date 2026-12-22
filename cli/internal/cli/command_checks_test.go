@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,6 +42,8 @@ func TestUsageErrorsFailBeforeTheAction(t *testing.T) {
 		{[]string{"docs", "comments", "react", "doc_1", "cmt_1", "-1"}, "unknown shorthand flag: '1' in -1\n\nRun 'slashdocs docs comments react --help' for usage."},
 		{[]string{"docs", "labels", "set", "doc_1"}, "missing argument <label>..."},
 		{[]string{"docs", "comments", "reply", "doc_1", "cmt_1"}, "--body (or --body-file) is required"},
+		{[]string{"docs", "edit", "doc_1"}, "nothing to edit; pass --old and --new, or --edits"},
+		{[]string{"docs", "edit", "doc_1", "--old", "a"}, "pass one --new for each --old (got 1 --old and 0 --new)"},
 		{[]string{"docs", "move", "doc_1"}, "at least one of the flags in the group [folder-id root] is required"},
 		{[]string{"docs", "grants", "update", "doc_1", "gr_1"}, `required flag(s) "role" not set`},
 		{[]string{"folders", "move", "fld_1"}, "at least one of the flags in the group [parent root] is required"},
@@ -168,5 +171,20 @@ func TestVersionHonorsOutputFlags(t *testing.T) {
 	}
 	if out, _ := Execute([]string{"--quiet", "version"}); out != "" {
 		t.Fatalf("--quiet output = %q, want none", out)
+	}
+}
+
+// failingWriter fails every write, like stdout redirected to /dev/full.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// TestOutputWriteFailureFails covers the /dev/full finding of issue #229: a
+// command whose output cannot be written fails.
+func TestOutputWriteFailureFails(t *testing.T) {
+	for _, args := range [][]string{{"version"}, {"--json", "version"}} {
+		if err := Run(failingWriter{}, args); err == nil {
+			t.Fatalf("%v: err nil, want the write error", args)
+		}
 	}
 }
