@@ -185,7 +185,7 @@ func (w *Worker) deliver(ctx context.Context, n *repo.CommentNotification) (time
 	if err != nil {
 		return 0, err
 	}
-	if p.Email == "" || (c.Author.Type == p.Type && c.Author.ID == p.ID) {
+	if p.Email == "" || auth.SameActor(c.Author, p) {
 		return 0, nil
 	}
 	prefs, err := w.Store.NotificationPreferences(ctx, p, c.DocumentID)
@@ -488,16 +488,22 @@ func (w *Worker) message(ctx context.Context, n repo.CommentNotification, c repo
 }
 
 func commentActor(author auth.Principal) string {
-	if author.Name != "" {
-		return author.Name
+	name := "Someone"
+	switch {
+	case author.Name != "":
+		name = author.Name
+	case author.Email != "":
+		name = author.Email
+	case author.ID != "":
+		name = author.ID
 	}
-	if author.Email != "" {
-		return author.Email
+	if author.Type == auth.PrincipalUser && author.IsAgent() {
+		if author.AgentName != "" {
+			return author.AgentName + " (" + name + "'s agent)"
+		}
+		return name + "'s agent"
 	}
-	if author.ID != "" {
-		return author.ID
-	}
-	return "Someone"
+	return name
 }
 
 func (w *Worker) canRead(ctx context.Context, p auth.Principal, documentID string) (bool, error) {

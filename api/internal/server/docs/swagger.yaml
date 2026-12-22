@@ -1,7 +1,29 @@
 basePath: /
 definitions:
+  auth.ActorVia:
+    enum:
+    - ""
+    - cli
+    - mcp
+    - service_account
+    type: string
+    x-enum-varnames:
+    - ViaWeb
+    - ViaCLI
+    - ViaMCP
+    - ViaServiceAccount
   auth.Principal:
     properties:
+      agent:
+        description: |-
+          Agent is true when the action was performed by an agent (via MCP, CLI,
+          or a service account) rather than directly by a person in the web UI.
+        type: boolean
+      agent_name:
+        description: |-
+          AgentName optionally names the agent client (e.g. "Claude Code") acting
+          on behalf of the principal.
+        type: string
       email:
         type: string
       id:
@@ -12,6 +34,12 @@ definitions:
         type: string
       type:
         $ref: '#/definitions/auth.PrincipalType'
+      via:
+        allOf:
+        - $ref: '#/definitions/auth.ActorVia'
+        description: |-
+          Via names the agent transport ("mcp", "cli", or "service_account").
+          Empty for direct human actions in the web UI.
     type: object
   auth.PrincipalType:
     enum:
@@ -1093,13 +1121,23 @@ definitions:
     type: object
   server.principalRef:
     properties:
+      agent:
+        type: boolean
+      agent_name:
+        type: string
       id:
         type: string
       type:
         $ref: '#/definitions/auth.PrincipalType'
+      via:
+        $ref: '#/definitions/auth.ActorVia'
     type: object
   server.principalResponse:
     properties:
+      agent:
+        type: boolean
+      agent_name:
+        type: string
       email:
         type: string
       id:
@@ -1110,6 +1148,8 @@ definitions:
         type: string
       type:
         $ref: '#/definitions/auth.PrincipalType'
+      via:
+        $ref: '#/definitions/auth.ActorVia'
     type: object
   server.renderTokenResponse:
     properties:

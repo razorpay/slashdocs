@@ -48,7 +48,7 @@ import { ADDRESS_PATTERN, COMMENT_STATUS, ROLE_RANK } from "@/lib/constants";
 import { errorMessage } from "@/lib/errors";
 import { queryKeys } from "@/lib/queryKeys";
 import { loadFailed } from "@/lib/query-retry";
-import { principalNames, samePrincipal } from "@/lib/principals";
+import { actorLabel, principalNames, sameActor, samePrincipal } from "@/lib/principals";
 import { useDoc } from "./doc-context";
 import { useInvalidateApprovals } from "./use-invalidate-approvals";
 import { useShownApprovals } from "./use-shown-approvals";
@@ -347,7 +347,7 @@ function ReviewActions({
         (c) =>
           !c.parent_comment_id &&
           c.status !== COMMENT_STATUS.resolved &&
-          samePrincipal(c.author, principal),
+          sameActor(c.author, principal),
       ),
     [comments, principal],
   );
@@ -737,10 +737,14 @@ function ApproverRow({
       toast.error(errorMessage(e, `Could not remove ${label} as approver`)),
   });
   const request = assignments?.find((r) => samePrincipal(r.approver, item.approver));
-  const label = item.approver.name || item.approver.email || item.approver.id;
+  const label = actorLabel(item.approver);
   return (
     <div className="group flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--color-surface-muted)]">
-      <PersonAvatar who={item.approver} size={24} />
+      <PersonAvatar
+        who={item.approver}
+        size={24}
+        ringClassName="ring-[var(--color-surface)] group-hover:ring-[var(--color-surface-muted)]"
+      />
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs font-medium">{label}</div>
         {decisionLabel(item, current)}

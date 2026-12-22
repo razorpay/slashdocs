@@ -23,6 +23,12 @@ var mcpMetricMethods = map[mcp.MCPMethod]string{
 	mcp.MethodToolsList:               "tools_list",
 	mcp.MethodToolsCall:               "tools_call",
 	mcp.MethodServerDiscover:          "server_discover",
+	mcp.MethodResourcesTemplatesList:  "resources_templates_list",
+	mcp.MethodResourcesRead:           "resources_read",
+	mcp.MethodSubscriptionsListen:     "subscriptions_listen",
+	mcp.MCPMethod("events/list"):      "events_list",
+	mcp.MCPMethod("events/stream"):    "events_stream",
+	mcp.MCPMethod("events/poll"):      "events_poll",
 }
 
 type mcpMetricContextKey struct{}
@@ -330,6 +336,16 @@ func (w *mcpResponseWriter) rejectReadError() {
 	w.status = http.StatusBadRequest
 	w.ResponseWriter.WriteHeader(w.status)
 	_, _ = io.WriteString(w.ResponseWriter, "could not read MCP request body\n")
+}
+
+func (w *mcpResponseWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *mcpResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func (w *mcpResponseWriter) Status() int {

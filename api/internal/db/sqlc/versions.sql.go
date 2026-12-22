@@ -162,7 +162,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.html_blob_key, '')::text AS parent_blob_key,
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
-       v.created_by_type, v.created_by_id, v.created_at,
+       v.created_by_type, v.created_by_id, v.created_by_via, v.created_by_agent_name, v.created_at,
        d.seq AS document_seq, true::bool AS current, d.format
 FROM documents d
 JOIN versions v ON v.id = d.current_version_id
@@ -171,23 +171,25 @@ WHERE d.id = $1
 `
 
 type GetLiveDocumentRow struct {
-	ID              string
-	DocumentID      string
-	Number          int32
-	Open            bool
-	Seq             int64
-	HtmlBlobKey     string
-	ParentVersionID string
-	SittingID       string
-	ParentBlobKey   string
-	ParentSha256    string
-	ParentSeq       int64
-	CreatedByType   string
-	CreatedByID     string
-	CreatedAt       pgtype.Timestamptz
-	DocumentSeq     int64
-	Current         bool
-	Format          string
+	ID                 string
+	DocumentID         string
+	Number             int32
+	Open               bool
+	Seq                int64
+	HtmlBlobKey        string
+	ParentVersionID    string
+	SittingID          string
+	ParentBlobKey      string
+	ParentSha256       string
+	ParentSeq          int64
+	CreatedByType      string
+	CreatedByID        string
+	CreatedByVia       string
+	CreatedByAgentName string
+	CreatedAt          pgtype.Timestamptz
+	DocumentSeq        int64
+	Current            bool
+	Format             string
 }
 
 // The current version of a document, as GetLiveVersion gives it, with no
@@ -210,6 +212,8 @@ func (q *Queries) GetLiveDocument(ctx context.Context, id string) (GetLiveDocume
 		&i.ParentSeq,
 		&i.CreatedByType,
 		&i.CreatedByID,
+		&i.CreatedByVia,
+		&i.CreatedByAgentName,
 		&i.CreatedAt,
 		&i.DocumentSeq,
 		&i.Current,
@@ -225,7 +229,7 @@ SELECT v.id, v.document_id, v.number, (v.sealed_at IS NULL)::bool AS open, v.seq
        COALESCE(p.html_blob_key, '')::text AS parent_blob_key,
        COALESCE(p.sha256, '')::text AS parent_sha256,
        COALESCE(p.seq, 0)::bigint AS parent_seq,
-       v.created_by_type, v.created_by_id, v.created_at,
+       v.created_by_type, v.created_by_id, v.created_by_via, v.created_by_agent_name, v.created_at,
        d.seq AS document_seq, (d.current_version_id IS NOT DISTINCT FROM v.id)::bool AS current, d.format
 FROM versions v
 JOIN documents d ON d.id = v.document_id
@@ -234,23 +238,25 @@ WHERE v.id = $1
 `
 
 type GetLiveVersionRow struct {
-	ID              string
-	DocumentID      string
-	Number          int32
-	Open            bool
-	Seq             int64
-	HtmlBlobKey     string
-	ParentVersionID string
-	SittingID       string
-	ParentBlobKey   string
-	ParentSha256    string
-	ParentSeq       int64
-	CreatedByType   string
-	CreatedByID     string
-	CreatedAt       pgtype.Timestamptz
-	DocumentSeq     int64
-	Current         bool
-	Format          string
+	ID                 string
+	DocumentID         string
+	Number             int32
+	Open               bool
+	Seq                int64
+	HtmlBlobKey        string
+	ParentVersionID    string
+	SittingID          string
+	ParentBlobKey      string
+	ParentSha256       string
+	ParentSeq          int64
+	CreatedByType      string
+	CreatedByID        string
+	CreatedByVia       string
+	CreatedByAgentName string
+	CreatedAt          pgtype.Timestamptz
+	DocumentSeq        int64
+	Current            bool
+	Format             string
 }
 
 // A version with where its content is, and the seq of the live document.
@@ -275,6 +281,8 @@ func (q *Queries) GetLiveVersion(ctx context.Context, id string) (GetLiveVersion
 		&i.ParentSeq,
 		&i.CreatedByType,
 		&i.CreatedByID,
+		&i.CreatedByVia,
+		&i.CreatedByAgentName,
 		&i.CreatedAt,
 		&i.DocumentSeq,
 		&i.Current,
@@ -320,6 +328,8 @@ SELECT
   v.document_id,
   v.created_by_type,
   v.created_by_id,
+  v.created_by_via,
+  v.created_by_agent_name,
   COALESCE(u.email, '') AS created_by_email,
   COALESCE(u.name, sa.name, '') AS created_by_name,
   COALESCE(u.picture_url, '') AS created_by_picture_url,
@@ -350,6 +360,8 @@ type GetVersionRow struct {
 	DocumentID          string
 	CreatedByType       string
 	CreatedByID         string
+	CreatedByVia        string
+	CreatedByAgentName  string
 	CreatedByEmail      string
 	CreatedByName       string
 	CreatedByPictureUrl string
@@ -372,6 +384,8 @@ func (q *Queries) GetVersion(ctx context.Context, id string) (GetVersionRow, err
 		&i.DocumentID,
 		&i.CreatedByType,
 		&i.CreatedByID,
+		&i.CreatedByVia,
+		&i.CreatedByAgentName,
 		&i.CreatedByEmail,
 		&i.CreatedByName,
 		&i.CreatedByPictureUrl,
@@ -409,25 +423,32 @@ const hasRecentOperationOfAnother = `-- name: HasRecentOperationOfAnother :one
 SELECT EXISTS (
   SELECT 1 FROM document_ops
   WHERE document_id = $1 AND created_at > now() - make_interval(secs => $2)
-    AND (author_type <> $3 OR author_id <> $4)
+    AND (
+      author_type <> $3
+      OR author_id <> $4
+      OR (author_via <> '' OR author_type = 'service_account') <> $5::bool
+    )
 )::bool
 `
 
 type HasRecentOperationOfAnotherParams struct {
-	DocumentID string
-	Seconds    float64
-	AuthorType string
-	AuthorID   string
+	DocumentID    string
+	Seconds       float64
+	AuthorType    string
+	AuthorID      string
+	AuthorIsAgent bool
 }
 
-// Whether a person other than the author wrote an operation of the document
-// in the last seconds. idx_document_ops_recent gives only those operations.
+// Whether another actor (including the caller's own agent) wrote an operation
+// of the document in the last seconds. idx_document_ops_recent gives only
+// those operations.
 func (q *Queries) HasRecentOperationOfAnother(ctx context.Context, arg HasRecentOperationOfAnotherParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasRecentOperationOfAnother,
 		arg.DocumentID,
 		arg.Seconds,
 		arg.AuthorType,
 		arg.AuthorID,
+		arg.AuthorIsAgent,
 	)
 	var column_1 bool
 	err := row.Scan(&column_1)
@@ -435,19 +456,21 @@ func (q *Queries) HasRecentOperationOfAnother(ctx context.Context, arg HasRecent
 }
 
 const insertInitialVersion = `-- name: InsertInitialVersion :one
-INSERT INTO versions(id,document_id,number,html_blob_key,sha256,parent_version_id,created_by_type,created_by_id,change_summary,search_text,seq)
-VALUES($1,$2,1,$3,$4,NULL,$5,$6,'',$7::text,1)
+INSERT INTO versions(id,document_id,number,html_blob_key,sha256,parent_version_id,created_by_type,created_by_id,created_by_via,created_by_agent_name,change_summary,search_text,seq)
+VALUES($1,$2,1,$3,$4,NULL,$5,$6,$7,$8,'',$9::text,1)
 RETURNING created_at
 `
 
 type InsertInitialVersionParams struct {
-	ID            string
-	DocumentID    string
-	HtmlBlobKey   string
-	Sha256        string
-	CreatedByType string
-	CreatedByID   string
-	SearchText    string
+	ID                 string
+	DocumentID         string
+	HtmlBlobKey        string
+	Sha256             string
+	CreatedByType      string
+	CreatedByID        string
+	CreatedByVia       string
+	CreatedByAgentName string
+	SearchText         string
 }
 
 // The first version of a document is sealed at seq 1.
@@ -459,6 +482,8 @@ func (q *Queries) InsertInitialVersion(ctx context.Context, arg InsertInitialVer
 		arg.Sha256,
 		arg.CreatedByType,
 		arg.CreatedByID,
+		arg.CreatedByVia,
+		arg.CreatedByAgentName,
 		arg.SearchText,
 	)
 	var created_at pgtype.Timestamptz
@@ -467,17 +492,19 @@ func (q *Queries) InsertInitialVersion(ctx context.Context, arg InsertInitialVer
 }
 
 const insertOpenVersion = `-- name: InsertOpenVersion :exec
-INSERT INTO versions(id,document_id,number,html_blob_key,sha256,parent_version_id,created_by_type,created_by_id,search_text,seq,sealed_at)
-SELECT $1, p.document_id, p.number + 1, p.html_blob_key, '', p.id, $2, $3, p.search_text, $4, NULL
-FROM versions p WHERE p.id = $5
+INSERT INTO versions(id,document_id,number,html_blob_key,sha256,parent_version_id,created_by_type,created_by_id,created_by_via,created_by_agent_name,search_text,seq,sealed_at)
+SELECT $1, p.document_id, p.number + 1, p.html_blob_key, '', p.id, $2, $3, $4, $5, p.search_text, $6, NULL
+FROM versions p WHERE p.id = $7
 `
 
 type InsertOpenVersionParams struct {
-	ID              string
-	CreatedByType   string
-	CreatedByID     string
-	Seq             int64
-	ParentVersionID string
+	ID                 string
+	CreatedByType      string
+	CreatedByID        string
+	CreatedByVia       string
+	CreatedByAgentName string
+	Seq                int64
+	ParentVersionID    string
 }
 
 // The blob of an open version is a snapshot of the live document at its
@@ -489,6 +516,8 @@ func (q *Queries) InsertOpenVersion(ctx context.Context, arg InsertOpenVersionPa
 		arg.ID,
 		arg.CreatedByType,
 		arg.CreatedByID,
+		arg.CreatedByVia,
+		arg.CreatedByAgentName,
 		arg.Seq,
 		arg.ParentVersionID,
 	)
@@ -496,8 +525,8 @@ func (q *Queries) InsertOpenVersion(ctx context.Context, arg InsertOpenVersionPa
 }
 
 const insertOperation = `-- name: InsertOperation :exec
-INSERT INTO document_ops(document_id,seq,version_id,author_type,author_id,client_op_id,typed,summary,replacements,sum)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+INSERT INTO document_ops(document_id,seq,version_id,author_type,author_id,author_via,client_op_id,typed,summary,replacements,sum)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 `
 
 type InsertOperationParams struct {
@@ -506,6 +535,7 @@ type InsertOperationParams struct {
 	VersionID    string
 	AuthorType   string
 	AuthorID     string
+	AuthorVia    string
 	ClientOpID   pgtype.Text
 	Typed        bool
 	Summary      string
@@ -520,6 +550,7 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 		arg.VersionID,
 		arg.AuthorType,
 		arg.AuthorID,
+		arg.AuthorVia,
 		arg.ClientOpID,
 		arg.Typed,
 		arg.Summary,
@@ -530,18 +561,26 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 }
 
 const insertVersionAuthor = `-- name: InsertVersionAuthor :exec
-INSERT INTO version_authors(version_id, author_type, author_id)
-VALUES($1, $2, $3) ON CONFLICT DO NOTHING
+INSERT INTO version_authors(version_id, author_type, author_id, author_via, author_is_agent)
+VALUES($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING
 `
 
 type InsertVersionAuthorParams struct {
-	VersionID  string
-	AuthorType string
-	AuthorID   string
+	VersionID     string
+	AuthorType    string
+	AuthorID      string
+	AuthorVia     string
+	AuthorIsAgent bool
 }
 
 func (q *Queries) InsertVersionAuthor(ctx context.Context, arg InsertVersionAuthorParams) error {
-	_, err := q.db.Exec(ctx, insertVersionAuthor, arg.VersionID, arg.AuthorType, arg.AuthorID)
+	_, err := q.db.Exec(ctx, insertVersionAuthor,
+		arg.VersionID,
+		arg.AuthorType,
+		arg.AuthorID,
+		arg.AuthorVia,
+		arg.AuthorIsAgent,
+	)
 	return err
 }
 
@@ -586,6 +625,7 @@ const listOperationAuthorsAfter = `-- name: ListOperationAuthorsAfter :many
 SELECT
   o.author_type,
   o.author_id,
+  max(o.author_via)::text AS author_via,
   COALESCE(u.email, '') AS author_email,
   COALESCE(u.name, sa.name, '') AS author_name,
   COALESCE(u.picture_url, '') AS author_picture_url,
@@ -597,7 +637,7 @@ LEFT JOIN service_accounts sa -- nosemgrep: detected-google-gcm-service-account 
   -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type, not a Google credential.
   ON o.author_type = 'service_account' AND o.author_id = sa.id -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 WHERE o.document_id = $1 AND o.seq > $2 AND o.seq <= $3
-GROUP BY o.author_type, o.author_id, u.email, u.name, sa.name, u.picture_url
+GROUP BY o.author_type, o.author_id, (o.author_via <> '' OR o.author_type = 'service_account'), u.email, u.name, sa.name, u.picture_url
 ORDER BY max(o.seq) DESC
 `
 
@@ -610,6 +650,7 @@ type ListOperationAuthorsAfterParams struct {
 type ListOperationAuthorsAfterRow struct {
 	AuthorType       string
 	AuthorID         string
+	AuthorVia        string
 	AuthorEmail      string
 	AuthorName       string
 	AuthorPictureUrl string
@@ -632,6 +673,7 @@ func (q *Queries) ListOperationAuthorsAfter(ctx context.Context, arg ListOperati
 		if err := rows.Scan(
 			&i.AuthorType,
 			&i.AuthorID,
+			&i.AuthorVia,
 			&i.AuthorEmail,
 			&i.AuthorName,
 			&i.AuthorPictureUrl,
@@ -744,6 +786,8 @@ SELECT
   w.version_id,
   w.author_type,
   w.author_id,
+  w.author_via,
+  w.author_is_agent,
   COALESCE(u.email, '') AS author_email,
   COALESCE(u.name, sa.name, '') AS author_name,
   COALESCE(u.picture_url, '') AS author_picture_url
@@ -756,7 +800,7 @@ LEFT JOIN service_accounts sa -- nosemgrep: detected-google-gcm-service-account 
   ON w.author_type = 'service_account' AND w.author_id = sa.id -- nosemgrep: detected-google-gcm-service-account - slashdocs-native principal type/table, not a Google credential.
 WHERE v.document_id = $1
   AND ($2::text IS NULL OR w.version_id = $2)
-ORDER BY w.created_at, w.author_id
+ORDER BY w.created_at, w.author_id, w.author_is_agent
 `
 
 type ListVersionAuthorsParams struct {
@@ -768,6 +812,8 @@ type ListVersionAuthorsRow struct {
 	VersionID        string
 	AuthorType       string
 	AuthorID         string
+	AuthorVia        string
+	AuthorIsAgent    bool
 	AuthorEmail      string
 	AuthorName       string
 	AuthorPictureUrl string
@@ -789,6 +835,8 @@ func (q *Queries) ListVersionAuthors(ctx context.Context, arg ListVersionAuthors
 			&i.VersionID,
 			&i.AuthorType,
 			&i.AuthorID,
+			&i.AuthorVia,
+			&i.AuthorIsAgent,
 			&i.AuthorEmail,
 			&i.AuthorName,
 			&i.AuthorPictureUrl,
@@ -844,6 +892,8 @@ SELECT
   v.document_id,
   v.created_by_type,
   v.created_by_id,
+  v.created_by_via,
+  v.created_by_agent_name,
   COALESCE(u.email, '') AS created_by_email,
   COALESCE(u.name, sa.name, '') AS created_by_name,
   COALESCE(u.picture_url, '') AS created_by_picture_url,
@@ -875,6 +925,8 @@ type ListVersionsRow struct {
 	DocumentID          string
 	CreatedByType       string
 	CreatedByID         string
+	CreatedByVia        string
+	CreatedByAgentName  string
 	CreatedByEmail      string
 	CreatedByName       string
 	CreatedByPictureUrl string
@@ -908,6 +960,8 @@ func (q *Queries) ListVersions(ctx context.Context, documentID string) ([]ListVe
 			&i.DocumentID,
 			&i.CreatedByType,
 			&i.CreatedByID,
+			&i.CreatedByVia,
+			&i.CreatedByAgentName,
 			&i.CreatedByEmail,
 			&i.CreatedByName,
 			&i.CreatedByPictureUrl,

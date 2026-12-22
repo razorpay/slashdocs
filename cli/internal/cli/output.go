@@ -376,7 +376,7 @@ func sourceGrantIDs(m map[string]any) []string {
 func principalLabel(p map[string]any) string {
 	for _, k := range []string{"name", "email", "id"} {
 		if v := value(p, k); v != nil && fmt.Sprint(v) != "" {
-			return fmt.Sprint(v)
+			return cleanAgentTag(fmt.Sprint(v), p)
 		}
 	}
 	// The "anyone" principal has no name, email, or id; its type is the only

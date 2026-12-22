@@ -14,13 +14,15 @@ DELETE FROM comment_reactions
 WHERE comment_id = $1
   AND principal_type = $2
   AND principal_id = $3
-  AND emoji = $4
+  AND actor_is_agent = $4
+  AND emoji = $5
 `
 
 type DeleteCommentReactionParams struct {
 	CommentID     string
 	PrincipalType string
 	PrincipalID   string
+	ActorIsAgent  bool
 	Emoji         string
 }
 
@@ -29,26 +31,29 @@ func (q *Queries) DeleteCommentReaction(ctx context.Context, arg DeleteCommentRe
 		arg.CommentID,
 		arg.PrincipalType,
 		arg.PrincipalID,
+		arg.ActorIsAgent,
 		arg.Emoji,
 	)
 	return err
 }
 
 const listCommentReactions = `-- name: ListCommentReactions :many
-SELECT r.comment_id, r.principal_type, r.principal_id, r.emoji,
+SELECT r.comment_id, r.principal_type, r.principal_id, r.actor_via, r.actor_is_agent, r.emoji,
   COALESCE(u.email, '') AS principal_email,
   COALESCE(u.name, sa.name, '') AS principal_name
 FROM comment_reactions r
 LEFT JOIN users u ON r.principal_type = 'user' AND r.principal_id = u.id
 LEFT JOIN service_accounts sa ON r.principal_type = 'service_account' AND r.principal_id = sa.id
 WHERE r.comment_id = ANY($1::text[])
-ORDER BY r.comment_id, r.created_at, r.emoji, r.principal_type, r.principal_id
+ORDER BY r.comment_id, r.created_at, r.emoji, r.principal_type, r.principal_id, r.actor_is_agent
 `
 
 type ListCommentReactionsRow struct {
 	CommentID      string
 	PrincipalType  string
 	PrincipalID    string
+	ActorVia       string
+	ActorIsAgent   bool
 	Emoji          string
 	PrincipalEmail string
 	PrincipalName  string
@@ -69,6 +74,8 @@ func (q *Queries) ListCommentReactions(ctx context.Context, commentIds []string)
 			&i.CommentID,
 			&i.PrincipalType,
 			&i.PrincipalID,
+			&i.ActorVia,
+			&i.ActorIsAgent,
 			&i.Emoji,
 			&i.PrincipalEmail,
 			&i.PrincipalName,
@@ -84,8 +91,8 @@ func (q *Queries) ListCommentReactions(ctx context.Context, commentIds []string)
 }
 
 const putCommentReaction = `-- name: PutCommentReaction :exec
-INSERT INTO comment_reactions(comment_id, principal_type, principal_id, emoji)
-VALUES($1, $2, $3, $4)
+INSERT INTO comment_reactions(comment_id, principal_type, principal_id, actor_via, actor_is_agent, emoji)
+VALUES($1, $2, $3, $4, $5, $6)
 ON CONFLICT DO NOTHING
 `
 
@@ -93,6 +100,8 @@ type PutCommentReactionParams struct {
 	CommentID     string
 	PrincipalType string
 	PrincipalID   string
+	ActorVia      string
+	ActorIsAgent  bool
 	Emoji         string
 }
 
@@ -101,6 +110,8 @@ func (q *Queries) PutCommentReaction(ctx context.Context, arg PutCommentReaction
 		arg.CommentID,
 		arg.PrincipalType,
 		arg.PrincipalID,
+		arg.ActorVia,
+		arg.ActorIsAgent,
 		arg.Emoji,
 	)
 	return err

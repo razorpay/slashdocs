@@ -123,7 +123,19 @@ type commentCounts struct {
 	total int
 }
 
-// reviewerCommentCounts counts, per author (keyed by principalKey), the comment
+// approvalStreamEvent is the structured payload attached to DocumentEventApprovals
+// live events so agent callbacks react deterministically to real decisions and
+// revocations without re-firing on unrelated approver list changes.
+type approvalStreamEvent struct {
+	Action     string             `json:"action"` // approved, rejected, revoked, approver_assigned, approver_removed
+	ApprovalID string             `json:"approval_id,omitempty"`
+	Decision   string             `json:"decision,omitempty"`
+	Note       string             `json:"note,omitempty"`
+	VersionID  string             `json:"version_id,omitempty"`
+	Approver   *principalResponse `json:"approver,omitempty"`
+}
+
+// reviewerCommentCounts counts, per actor (keyed by actorKey), the comment
 // threads they started on the document: those still open and all of them. A
 // reply is not a thread of its own.
 func (h handlers) reviewerCommentCounts(ctx context.Context, documentID string) (map[string]commentCounts, error) {
@@ -136,7 +148,7 @@ func (h handlers) reviewerCommentCounts(ctx context.Context, documentID string) 
 		if cm.ParentCommentID != "" {
 			continue
 		}
-		key := principalKey(cm.Author)
+		key := actorKey(cm.Author)
 		n := counts[key]
 		n.total++
 		if cm.Status != commentStatusResolved {
@@ -149,6 +161,13 @@ func (h handlers) reviewerCommentCounts(ctx context.Context, documentID string) 
 
 func principalKey(p auth.Principal) string {
 	return string(p.Type) + ":" + p.ID
+}
+
+func actorKey(p auth.Principal) string {
+	if p.IsAgent() {
+		return string(p.Type) + ":" + p.ID + ":agent"
+	}
+	return string(p.Type) + ":" + p.ID + ":human"
 }
 
 // approverRequest is the body of POST /v1/documents/{id}/approvers.
@@ -251,7 +270,11 @@ func (h handlers) createApprover(c *gin.Context) {
 		return
 	}
 	incApproval("approver_assigned", labelUnknown, actorType(c))
-	h.announce(c, repo.DocumentEventApprovals)
+	approverJSON := principalJSON(resolved)
+	h.announceData(c, repo.DocumentEventApprovals, approvalStreamEvent{
+		Action:   "approver_assigned",
+		Approver: &approverJSON,
+	})
 	c.JSON(http.StatusCreated, approvalRequestJSON(req))
 }
 
@@ -303,7 +326,9 @@ func (h handlers) deleteApprover(c *gin.Context) {
 		return
 	}
 	incApproval("approver_removed", labelUnknown, actorType(c))
-	h.announce(c, repo.DocumentEventApprovals)
+	h.announceData(c, repo.DocumentEventApprovals, approvalStreamEvent{
+		Action: "approver_removed",
+	})
 	c.Status(http.StatusNoContent)
 }
 
@@ -356,7 +381,7 @@ func (h handlers) rejectionSaysWhy(c *gin.Context, p auth.Principal) bool {
 		internalErr(c, err)
 		return false
 	}
-	if counts[principalKey(p)].open == 0 {
+	if counts[actorKey(p)].open == 0 {
 		badRequest(c, errRejectionNeedsWords)
 		return false
 	}
@@ -404,6 +429,9 @@ func (h handlers) createApproval(c *gin.Context) {
 	case errors.Is(err, repo.ErrEditing):
 		c.JSON(http.StatusConflict, errorResponse("version_superseded", errDecideWhileEditing, nil))
 		return
+	case errors.Is(err, repo.ErrHumanApprovalProtected):
+		forbidden(c, "an agent cannot overwrite or revoke a decision made directly by the human approver")
+		return
 	case errors.Is(err, repo.ErrForbidden):
 		forbidden(c, "not an assigned approver on this document")
 		return
@@ -412,7 +440,15 @@ func (h handlers) createApproval(c *gin.Context) {
 		return
 	}
 	incApproval("decided", a.Decision, actorType(c))
-	h.announce(c, repo.DocumentEventApprovals)
+	approverJSON := principalJSON(a.Approver)
+	h.announceData(c, repo.DocumentEventApprovals, approvalStreamEvent{
+		Action:     a.Decision,
+		ApprovalID: a.ID,
+		Decision:   a.Decision,
+		Note:       a.Note,
+		VersionID:  a.VersionID,
+		Approver:   &approverJSON,
+	})
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
@@ -462,7 +498,7 @@ func buildApprovalItems(requests []repo.ApprovalRequest, decisions, latest []rep
 	summary := repo.ApprovalSummary{Total: len(requests)}
 	items := make([]approvalListItem, 0, len(requests))
 	for _, r := range requests {
-		n := counts[principalKey(r.Approver)]
+		n := counts[actorKey(r.Approver)]
 		item := approvalListItem{
 			Approver:      principalJSON(r.Approver),
 			CommentsOpen:  n.open,
@@ -471,6 +507,10 @@ func buildApprovalItems(requests []repo.ApprovalRequest, decisions, latest []rep
 		if a, ok := decisionByApprover[principalKey(r.Approver)]; ok {
 			decision := a.Decision
 			item.ID = a.ID
+			item.Approver = principalJSON(a.Approver)
+			decidedCounts := counts[actorKey(a.Approver)]
+			item.CommentsOpen = decidedCounts.open
+			item.CommentsTotal = decidedCounts.total
 			item.Decision = &decision
 			item.Note = a.Note
 			item.DecidedAt = a.DecidedAt
@@ -561,6 +601,10 @@ func (h handlers) deleteApproval(c *gin.Context) {
 		notFound(c)
 		return
 	}
+	if errors.Is(err, repo.ErrHumanApprovalProtected) {
+		forbidden(c, "an agent cannot overwrite or revoke a decision made directly by the human approver")
+		return
+	}
 	if errors.Is(err, repo.ErrForbidden) {
 		forbidden(c, "you can only revoke your own decision")
 		return
@@ -570,7 +614,12 @@ func (h handlers) deleteApproval(c *gin.Context) {
 		return
 	}
 	incApproval("revoked", labelUnknown, actorType(c))
-	h.announce(c, repo.DocumentEventApprovals)
+	approverJSON := principalJSON(*current(c))
+	h.announceData(c, repo.DocumentEventApprovals, approvalStreamEvent{
+		Action:     "revoked",
+		ApprovalID: c.Param("approval_id"),
+		Approver:   &approverJSON,
+	})
 	c.Status(http.StatusNoContent)
 }
 

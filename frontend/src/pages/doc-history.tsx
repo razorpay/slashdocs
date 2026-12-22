@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, RotateCcw } from "lucide-react";
+import { Bot, Check, RotateCcw } from "lucide-react";
 import { api, docTitle, type Document, type Version } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { changeSummaryLines } from "@/lib/change-summary";
 import { errorMessage } from "@/lib/errors";
-import { principalLabel, principalNames } from "@/lib/principals";
+import { actorLabel, isAgent, principalLabel, principalNames } from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { useShowSaved } from "./use-show-saved";
 import { useVersions } from "./use-versions";
@@ -137,7 +137,37 @@ function HistoryRow({
         {version.id === latest ? <Badge variant="muted">Current</Badge> : null}
       </div>
       <span className="text-xs text-[var(--color-fg-muted)]">
-        {people.length ? principalNames(people) : principalLabel()}
+        {!people.length
+          ? principalLabel()
+          : people.some((p) => isAgent(p))
+            ? (() => {
+                const labels = people.map((person) => actorLabel(person));
+                const parts = new Intl.ListFormat("en", {
+                  style: "long",
+                  type: "conjunction",
+                }).formatToParts(labels);
+                let elementIndex = 0;
+                return parts.map((part, i) => {
+                  if (part.type !== "element") {
+                    return <span key={`lit:${i}`}>{part.value}</span>;
+                  }
+                  const person = people[elementIndex++];
+                  return (
+                    <span
+                      key={`${person.type}:${person.id}:${isAgent(person) ? "agent" : "human"}:${elementIndex}`}
+                    >
+                      {isAgent(person) ? (
+                        <Bot
+                          className="-mt-0.5 mr-1 inline-block h-3 w-3 align-middle text-[var(--color-accent-text)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      {part.value}
+                    </span>
+                  );
+                });
+              })()
+            : principalNames(people)}
       </span>
       <ChangeSummary version={version} />
     </button>

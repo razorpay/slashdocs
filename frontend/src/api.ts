@@ -6,6 +6,9 @@ export type Principal = {
   email?: string;
   name?: string;
   picture_url?: string;
+  agent?: boolean;
+  via?: "cli" | "mcp" | "service_account";
+  agent_name?: string;
 };
 export type CommentMentionPrincipal = Omit<Principal, "type"> & {
   type: "user" | "service_account";
@@ -348,6 +351,8 @@ export type DocumentPresence = {
   anchor?: Partial<Anchor>;
   left?: boolean;
   picture_url?: string;
+  agent_status?: "watching" | "working";
+  thread_id?: string;
 };
 // A place in a rendered document: the element at a path of child indexes
 // under the body, and fractions of the width and height of that element. z is

@@ -21,7 +21,7 @@ import (
 )
 
 type globals struct {
-	server, token               string
+	server, token, agentName    string
 	json, quiet, verbose, local bool
 }
 
@@ -65,13 +65,17 @@ func newRoot(g *globals, out io.Writer) *cobra.Command {
 		if err := errors.Join(cmd.ValidateRequiredFlags(), cmd.ValidateFlagGroups()); err != nil {
 			return usageError{err}
 		}
-		if !g.local || strings.HasPrefix(cmd.CommandPath(), "slashdocs local") {
+		if !g.local || strings.HasPrefix(cmd.CommandPath(), "slashdocs local") || cmd.CommandPath() == "slashdocs docs watch" {
 			return nil
 		}
 		return useLocal(g)
 	}
 	root.PersistentPostRun = func(cmd *cobra.Command, args []string) {
-		if cmd.CommandPath() == "slashdocs update" || cmd.CommandPath() == "slashdocs skills update" || cmd.CommandPath() == "slashdocs version" || cmd.CommandPath() == "slashdocs guidelines" || strings.HasPrefix(cmd.CommandPath(), "slashdocs local") || g.local {
+		switch cmd.CommandPath() {
+		case "slashdocs update", "slashdocs skills update", "slashdocs version", "slashdocs guidelines", "slashdocs docs watch", "slashdocs docs wait":
+			return
+		}
+		if strings.HasPrefix(cmd.CommandPath(), "slashdocs local") || g.local {
 			return
 		}
 		c, err := client(g)
@@ -87,6 +91,7 @@ func newRoot(g *globals, out io.Writer) *cobra.Command {
 	})
 	root.PersistentFlags().StringVar(&g.server, "server", "", "API server URL")
 	root.PersistentFlags().StringVar(&g.token, "token", "", "Bearer token")
+	root.PersistentFlags().StringVar(&g.agentName, "agent-name", "", "Optional agent client name (e.g. \"Claude Code\", or SLASHDOCS_AGENT_NAME)")
 	root.PersistentFlags().BoolVar(&g.json, "json", false, "JSON output")
 	root.PersistentFlags().BoolVarP(&g.quiet, "quiet", "q", false, "quiet")
 	root.PersistentFlags().BoolVarP(&g.verbose, "verbose", "v", false, "verbose")

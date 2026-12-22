@@ -194,7 +194,7 @@ func (h handlers) createComment(c *gin.Context) {
 		h.follow(c, cm.DocumentID)
 	}
 	incComment("created", cm.Status, actorType(c))
-	h.announceThread(c, cm.ID)
+	h.announceThread(c, cm.ID, "created", cm.ID)
 	c.JSON(http.StatusCreated, commentJSON(cm, cm.VersionID, nil, *p))
 }
 
@@ -324,7 +324,7 @@ func (h handlers) createCommentReply(c *gin.Context) {
 		return
 	}
 	incComment("created", cm.Status, actorType(c))
-	h.announceThread(c, cm.RootCommentID)
+	h.announceThread(c, cm.RootCommentID, "replied", cm.ID)
 	c.JSON(http.StatusCreated, commentJSON(cm, "", nil, *current(c)))
 }
 
@@ -343,7 +343,8 @@ func (h handlers) createCommentReply(c *gin.Context) {
 // @Failure 429 {object} errorEnvelope
 // @Router /v1/documents/{id}/comments/{comment_id} [patch]
 func (h handlers) patchComment(c *gin.Context) {
-	if !h.canMutateComment(c, c.Param("id"), c.Param("comment_id")) {
+	cm, ok := h.loadCommentInDocument(c, c.Param("id"), c.Param("comment_id"))
+	if !ok || !h.needDocRole(c, c.Param("id"), repo.RoleCommenter) {
 		return
 	}
 	var in patchCommentRequest
@@ -361,6 +362,14 @@ func (h handlers) patchComment(c *gin.Context) {
 		badRequest(c, message)
 		return
 	}
+	// Editing a comment's text or mentions is strictly restricted to authoredBy
+	// so an owner/editor's agent cannot overwrite a human comment's body while
+	// retaining human attribution. Editors/owners may still resolve, reopen, or
+	// move pins on any comment.
+	isBodyEdit := in.Body != nil || in.Mentions != nil
+	if !h.authorizeCommentPatch(c, cm, isBodyEdit) {
+		return
+	}
 	if in.Anchor != nil && !h.validCommentMove(c, in.Anchor) {
 		return
 	}
@@ -374,19 +383,23 @@ func (h handlers) patchComment(c *gin.Context) {
 		commentWriteError(c, err)
 		return
 	}
-	event := "updated"
-	if in.Anchor != nil {
-		event = "moved"
-	}
+	event := patchCommentEventName(in)
+	incComment(event, cm.Status, actorType(c))
+	h.announceThread(c, cm.RootCommentID, event, cm.ID)
+	c.JSON(http.StatusOK, commentJSON(cm, cm.VersionID, nil, *current(c)))
+}
+
+func patchCommentEventName(in patchCommentRequest) string {
 	switch in.Status {
 	case commentStatusResolved:
-		event = "resolved"
+		return "resolved"
 	case commentStatusOpen:
-		event = "reopened"
+		return "reopened"
 	}
-	incComment(event, cm.Status, actorType(c))
-	h.announceThread(c, cm.RootCommentID)
-	c.JSON(http.StatusOK, commentJSON(cm, cm.VersionID, nil, *current(c)))
+	if in.Anchor != nil && in.Body == nil {
+		return "moved"
+	}
+	return "updated"
 }
 
 func normalizePatchCommentRequest(in *patchCommentRequest) string {
@@ -496,7 +509,7 @@ func (h handlers) deleteComment(c *gin.Context) {
 		return
 	}
 	incComment("deleted", labelUnknown, actorType(c))
-	h.announceThread(c, cm.RootCommentID)
+	h.announceThread(c, cm.RootCommentID, "deleted", cm.ID)
 	c.Status(http.StatusNoContent)
 }
 
@@ -542,7 +555,7 @@ func (h handlers) commentInDocument(c *gin.Context, docID, commentID string) (re
 // @Success 204
 // @Router /v1/documents/{id}/comments/{comment_id}/reactions/{emoji} [put]
 func (h handlers) putCommentReaction(c *gin.Context) {
-	h.writeCommentReaction(c, h.deps.repository.PutCommentReaction)
+	h.writeCommentReaction(c, "reacted", h.deps.repository.PutCommentReaction)
 }
 
 // DeleteCommentReaction godoc
@@ -557,7 +570,7 @@ func (h handlers) putCommentReaction(c *gin.Context) {
 // @Success 204
 // @Router /v1/documents/{id}/comments/{comment_id}/reactions/{emoji} [delete]
 func (h handlers) deleteCommentReaction(c *gin.Context) {
-	h.writeCommentReaction(c, h.deps.repository.DeleteCommentReaction)
+	h.writeCommentReaction(c, "unreacted", h.deps.repository.DeleteCommentReaction)
 }
 
 // reactionWrite is the shape both reaction mutations share, so each handler
@@ -567,7 +580,7 @@ type reactionWrite func(ctx context.Context, commentID string, principal auth.Pr
 
 // writeCommentReaction backs both reaction verbs. Both are idempotent, so both
 // answer 204 whether or not the row already existed.
-func (h handlers) writeCommentReaction(c *gin.Context, write reactionWrite) {
+func (h handlers) writeCommentReaction(c *gin.Context, action string, write reactionWrite) {
 	docID, commentID := c.Param("id"), c.Param("comment_id")
 	emoji := c.Param("emoji")
 	if !allowedCommentReactions[emoji] {
@@ -588,7 +601,7 @@ func (h handlers) writeCommentReaction(c *gin.Context, write reactionWrite) {
 		internalErr(c, err)
 		return
 	}
-	h.announceThread(c, cm.RootCommentID)
+	h.announceThread(c, cm.RootCommentID, action, cm.ID)
 	c.Status(http.StatusNoContent)
 }
 
@@ -617,10 +630,19 @@ func (h handlers) loadCommentInDocument(c *gin.Context, docID, commentID string)
 	return cm, true
 }
 
-// authoredBy reports whether the principal wrote the comment. Principal ids are
-// only unique within a type, so both fields must match.
+// authoredBy reports whether p may edit or delete cm as its author. A person
+// in the web UI may manage both their own comments and comments written by
+// their own agent, whereas an agent may only edit or delete agent-authored
+// comments of the same principal (preventing an agent from overwriting a human
+// comment while retaining human attribution).
 func authoredBy(cm repo.Comment, p auth.Principal) bool {
-	return cm.Author.Type == p.Type && cm.Author.ID == p.ID
+	if cm.Author.Type != p.Type || cm.Author.ID != p.ID {
+		return false
+	}
+	if p.IsAgent() {
+		return cm.Author.IsAgent()
+	}
+	return true
 }
 
 func (h handlers) canDeleteComment(c *gin.Context, docID, commentID string) (repo.Comment, bool) {
@@ -635,14 +657,14 @@ func (h handlers) canDeleteComment(c *gin.Context, docID, commentID string) (rep
 	return repo.Comment{}, false
 }
 
-func (h handlers) canMutateComment(c *gin.Context, docID, commentID string) bool {
-	cm, ok := h.loadCommentInDocument(c, docID, commentID)
-	if !ok || !h.needDocRole(c, docID, repo.RoleCommenter) {
-		return false
-	}
+func (h handlers) authorizeCommentPatch(c *gin.Context, cm repo.Comment, bodyEdit bool) bool {
 	p := current(c)
 	if authoredBy(cm, *p) {
 		return true
+	}
+	if bodyEdit {
+		forbidden(c, "only the comment author can edit this comment")
+		return false
 	}
 	role, err := h.deps.repository.RoleForDocument(c.Request.Context(), *p, cm.DocumentID)
 	if err != nil {

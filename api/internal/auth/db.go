@@ -35,6 +35,9 @@ func (a DBAuthenticator) Authenticate(r *http.Request) (*Principal, error) {
 			}
 			return nil, err
 		}
+		if name := SanitizeAgentName(r.Header.Get(AgentNameHeader)); name != "" && p.IsAgent() {
+			p = p.WithActor(p.EffectiveVia(), name)
+		}
 		return &p, nil
 	}
 	if a.SessionSecret != "" {

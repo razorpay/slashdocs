@@ -51,13 +51,15 @@ type liveMessage struct {
 }
 
 // liveReport is a message from the viewer. Type "presence" reports their
-// place in the document, "cursor" relays their pointer, and "left" tells
-// that they go.
+// place in the document (and optional agent_status/thread_id for agent
+// sessions), "cursor" relays their pointer, and "left" tells that they go.
 type liveReport struct {
-	Type    string        `json:"type"`
-	Version string        `json:"version"`
-	Anchor  *repo.Anchor  `json:"anchor,omitempty"`
-	Points  []cursorPoint `json:"points,omitempty"`
+	Type        string        `json:"type"`
+	Version     string        `json:"version"`
+	Anchor      *repo.Anchor  `json:"anchor,omitempty"`
+	Points      []cursorPoint `json:"points,omitempty"`
+	AgentStatus string        `json:"agent_status,omitempty"`
+	ThreadID    string        `json:"thread_id,omitempty"`
 }
 
 // liveConn is the WebSocket of one viewer. It is the sink of their stream.
@@ -128,7 +130,7 @@ func (l *liveConn) listen(presenceLimit, cursorLimit *activityLimit, key string)
 		switch in.Type {
 		case repo.DocumentEventPresence:
 			if presenceLimit.allow(key) {
-				l.reportPresence(presence{Session: l.session, Version: in.Version, Anchor: in.Anchor})
+				l.reportPresence(presence{Session: l.session, Version: in.Version, Anchor: in.Anchor, AgentStatus: in.AgentStatus, ThreadID: in.ThreadID})
 			}
 		case repo.DocumentEventCursor:
 			if cursorLimit.allow(key) {

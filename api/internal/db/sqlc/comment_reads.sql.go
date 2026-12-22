@@ -16,21 +16,33 @@ LEFT JOIN comment_reads r
   ON r.thread_id = c.root_comment_id
   AND r.principal_type = $1
   AND r.principal_id = $2
-WHERE c.document_id = $3
-  AND NOT (c.author_type = $1 AND c.author_id = $2)
+  AND r.reader_is_agent = $3::bool
+WHERE c.document_id = $4
+  AND NOT (
+    c.author_type = $1
+    AND c.author_id = $2
+    AND (c.author_via <> '' OR c.author_type = 'service_account') = $3::bool
+  )
   AND (r.read_at IS NULL OR c.created_at > r.read_at)
 `
 
 type ListUnreadCommentThreadsParams struct {
 	PrincipalType string
 	PrincipalID   string
+	ReaderIsAgent bool
 	DocumentID    string
 }
 
-// The threads of a document that have a message by someone other than the
-// reader, newer than the reader's read time.
+// The threads of a document that have a message by another actor (including
+// the reader's own agent when reading in the web UI, or the human when reading
+// as an agent), newer than the reader's read time.
 func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCommentThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUnreadCommentThreads, arg.PrincipalType, arg.PrincipalID, arg.DocumentID)
+	rows, err := q.db.Query(ctx, listUnreadCommentThreads,
+		arg.PrincipalType,
+		arg.PrincipalID,
+		arg.ReaderIsAgent,
+		arg.DocumentID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -50,26 +62,29 @@ func (q *Queries) ListUnreadCommentThreads(ctx context.Context, arg ListUnreadCo
 }
 
 const markCommentThreadRead = `-- name: MarkCommentThreadRead :execrows
-INSERT INTO comment_reads(thread_id, principal_type, principal_id)
-SELECT c.id, $1, $2
+INSERT INTO comment_reads(thread_id, principal_type, principal_id, reader_is_agent)
+SELECT c.id, $1, $2, $3::bool
 FROM comments c
-WHERE c.id = $3 AND c.document_id = $4 AND c.parent_comment_id IS NULL
-ON CONFLICT (thread_id, principal_type, principal_id) DO UPDATE SET read_at = now()
+WHERE c.id = $4 AND c.document_id = $5 AND c.parent_comment_id IS NULL
+ON CONFLICT (thread_id, principal_type, principal_id, reader_is_agent) DO UPDATE SET read_at = now()
 `
 
 type MarkCommentThreadReadParams struct {
 	PrincipalType string
 	PrincipalID   string
+	ReaderIsAgent bool
 	ThreadID      string
 	DocumentID    string
 }
 
 // Only a root comment of the named document takes a read mark, so a reply id
-// or a thread of another document marks nothing.
+// or a thread of another document marks nothing. Read state is tracked
+// separately for a person in the web UI vs an agent acting on their behalf.
 func (q *Queries) MarkCommentThreadRead(ctx context.Context, arg MarkCommentThreadReadParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markCommentThreadRead,
 		arg.PrincipalType,
 		arg.PrincipalID,
+		arg.ReaderIsAgent,
 		arg.ThreadID,
 		arg.DocumentID,
 	)

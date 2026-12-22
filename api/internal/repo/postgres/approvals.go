@@ -24,14 +24,17 @@ func (s *Store) CreateApprovalRequest(ctx context.Context, documentID string, ap
 	if _, err := lock(ctx, q, documentID); err != nil {
 		return repo.ApprovalRequest{}, err
 	}
+	requestedBy = requestedBy.NormalizeActor()
 	id := newID("apr")
 	err = q.InsertApprovalRequest(ctx, dbsqlc.InsertApprovalRequestParams{
-		ID:              id,
-		DocumentID:      documentID,
-		ApproverType:    string(approver.Type),
-		ApproverID:      approver.ID,
-		RequestedByType: string(requestedBy.Type),
-		RequestedByID:   requestedBy.ID,
+		ID:                   id,
+		DocumentID:           documentID,
+		ApproverType:         string(approver.Type),
+		ApproverID:           approver.ID,
+		RequestedByType:      string(requestedBy.Type),
+		RequestedByID:        requestedBy.ID,
+		RequestedByVia:       string(requestedBy.Via),
+		RequestedByAgentName: requestedBy.AgentName,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -62,8 +65,8 @@ func (s *Store) ListApprovalRequests(ctx context.Context, documentID string) ([]
 		out = append(out, repo.ApprovalRequest{
 			ID:          r.ID,
 			DocumentID:  r.DocumentID,
-			Approver:    auth.Principal{Type: auth.PrincipalType(r.ApproverType), ID: r.ApproverID, Email: r.ApproverEmail, Name: r.ApproverName, PictureURL: r.ApproverPictureUrl},
-			RequestedBy: auth.Principal{Type: auth.PrincipalType(r.RequestedByType), ID: r.RequestedByID, Email: r.RequestedByEmail, Name: r.RequestedByName},
+			Approver:    auth.Principal{Type: auth.PrincipalType(r.ApproverType), ID: r.ApproverID, Email: r.ApproverEmail, Name: r.ApproverName, PictureURL: r.ApproverPictureUrl}.NormalizeActor(),
+			RequestedBy: auth.Principal{Type: auth.PrincipalType(r.RequestedByType), ID: r.RequestedByID, Email: r.RequestedByEmail, Name: r.RequestedByName}.WithActor(auth.ActorVia(r.RequestedByVia), r.RequestedByAgentName),
 		})
 	}
 	return out, nil
@@ -181,15 +184,21 @@ func (s *Store) CreateOrUpdateApproval(ctx context.Context, documentID, versionI
 	if err := assigned(ctx, q, documentID, approver); err != nil {
 		return repo.Approval{}, false, err
 	}
+	approver = approver.NormalizeActor()
+	if err := checkHumanApprovalOverwrite(ctx, q, documentID, v.Sha256, approver); err != nil {
+		return repo.Approval{}, false, err
+	}
 	row, err := s.decide(ctx, tx, dbsqlc.UpsertApprovalParams{
-		ID:           newID("apv"),
-		DocumentID:   documentID,
-		VersionID:    versionID,
-		Sha256:       v.Sha256,
-		ApproverType: string(approver.Type),
-		ApproverID:   approver.ID,
-		Decision:     decision,
-		Note:         note,
+		ID:                newID("apv"),
+		DocumentID:        documentID,
+		VersionID:         versionID,
+		Sha256:            v.Sha256,
+		ApproverType:      string(approver.Type),
+		ApproverID:        approver.ID,
+		ApproverVia:       string(approver.Via),
+		ApproverAgentName: approver.AgentName,
+		Decision:          decision,
+		Note:              note,
 	}, approver)
 	if err != nil {
 		return repo.Approval{}, false, err
@@ -209,6 +218,30 @@ func (s *Store) CreateOrUpdateApproval(ctx context.Context, documentID, versionI
 		Note:          note,
 		DecidedAt:     pgTimeRFC3339(row.DecidedAt),
 	}, row.Inserted, nil
+}
+
+// checkHumanApprovalOverwrite forbids a user-backed agent (CLI/MCP) from
+// overwriting an active decision made directly by the human approver.
+func checkHumanApprovalOverwrite(ctx context.Context, q *dbsqlc.Queries, documentID, sha256 string, approver auth.Principal) error {
+	if !approver.IsAgent() || approver.Type != auth.PrincipalUser {
+		return nil
+	}
+	existingVia, err := q.GetActiveApprovalActorVia(ctx, dbsqlc.GetActiveApprovalActorViaParams{
+		DocumentID:   documentID,
+		Sha256:       sha256,
+		ApproverType: string(approver.Type),
+		ApproverID:   approver.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existingVia == "" {
+		return repo.ErrHumanApprovalProtected
+	}
+	return nil
 }
 
 // decide stores the decision d of approver. When it changed the decision
@@ -234,7 +267,7 @@ func othersType(ctx context.Context, q *dbsqlc.Queries, doc live, approver auth.
 	if !doc.version.Open {
 		return nil
 	}
-	typing, err := q.HasRecentOperationOfAnother(ctx, dbsqlc.HasRecentOperationOfAnotherParams{DocumentID: doc.id, Seconds: typingQuiet.Seconds(), AuthorType: string(approver.Type), AuthorID: approver.ID})
+	typing, err := q.HasRecentOperationOfAnother(ctx, dbsqlc.HasRecentOperationOfAnotherParams{DocumentID: doc.id, Seconds: typingQuiet.Seconds(), AuthorType: string(approver.Type), AuthorID: approver.ID, AuthorIsAgent: approver.IsAgent()})
 	if err == nil && typing {
 		return repo.ErrEditing
 	}
@@ -297,6 +330,10 @@ func (s *Store) DeleteApproval(ctx context.Context, documentID, approvalID strin
 	if row.ApproverType != string(approver.Type) || row.ApproverID != approver.ID {
 		return repo.ErrForbidden
 	}
+	// A user-backed agent must not revoke an approval made directly by the human.
+	if approver.IsAgent() && approver.Type == auth.PrincipalUser && row.ApproverVia == "" {
+		return repo.ErrHumanApprovalProtected
+	}
 	if err := q.RevokeApproval(ctx, approvalID); err != nil {
 		return err
 	}
@@ -319,7 +356,7 @@ func (s *Store) ListApprovals(ctx context.Context, documentID, sha256 string) ([
 			VersionID:     r.VersionID,
 			VersionNumber: int(r.VersionNumber),
 			SHA256:        r.Sha256,
-			Approver:      auth.Principal{Type: auth.PrincipalType(r.ApproverType), ID: r.ApproverID, Email: r.ApproverEmail, Name: r.ApproverName, PictureURL: r.ApproverPictureUrl},
+			Approver:      auth.Principal{Type: auth.PrincipalType(r.ApproverType), ID: r.ApproverID, Email: r.ApproverEmail, Name: r.ApproverName, PictureURL: r.ApproverPictureUrl}.WithActor(auth.ActorVia(r.ApproverVia), r.ApproverAgentName),
 			Decision:      r.Decision,
 			Note:          r.Note,
 			DecidedAt:     pgTimeRFC3339(r.DecidedAt),

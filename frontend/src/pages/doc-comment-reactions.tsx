@@ -4,7 +4,7 @@ import { keepEscape } from "@/components/ui/dropdown";
 import { useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { SmilePlus } from "lucide-react";
+import { Bot, SmilePlus } from "lucide-react";
 import { toast } from "sonner";
 import {
   api,
@@ -16,7 +16,7 @@ import {
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { queryKeys } from "@/lib/queryKeys";
-import { samePrincipal } from "@/lib/principals";
+import { actorLabel, isAgent, sameActor } from "@/lib/principals";
 import { useDoc } from "./doc-context";
 
 // Keep readable names separate from the API's stable reaction slugs.
@@ -33,7 +33,7 @@ const REACTIONS: Record<string, { glyph: string; label: string }> = {
 } satisfies Record<ReactionEmoji, { glyph: string; label: string }>;
 
 const feedback =
-  "transition-[background-color,color,box-shadow,transform] duration-150 ease-out motion-safe:active:scale-[0.96]";
+  "transition-[background-color,color,box-shadow,scale] duration-150 ease-out motion-safe:active:scale-[0.96]";
 
 export function ReactionBar({
   c,
@@ -83,7 +83,7 @@ export function ReactionBar({
           reactors:
             r.reactors && principal
               ? [
-                  ...r.reactors.filter((p) => !samePrincipal(p, principal)),
+                  ...r.reactors.filter((p) => !sameActor(p, principal)),
                   ...(pending.reacted ? [principal] : []),
                 ]
               : r.reactors,
@@ -247,7 +247,7 @@ export function ReactionBar({
                       onPointerMove={() => setPreview(emoji)}
                       onCheckedChange={() => react(emoji, !reacted)}
                       className={cn(
-                        "relative flex h-12 cursor-pointer select-none items-center justify-center rounded-lg text-[23px] outline-none transition-[background-color,transform] duration-150 ease-out motion-safe:active:scale-[0.96] data-[highlighted]:bg-[var(--color-surface-muted)] data-[highlighted]:ring-1 data-[highlighted]:ring-inset data-[highlighted]:ring-[var(--color-border-strong)]",
+                        "relative flex h-12 cursor-pointer select-none items-center justify-center rounded-lg text-[23px] outline-none transition-[background-color,scale] duration-150 ease-out motion-safe:active:scale-[0.96] data-[highlighted]:bg-[var(--color-surface-muted)] data-[highlighted]:ring-1 data-[highlighted]:ring-inset data-[highlighted]:ring-[var(--color-border-strong)]",
                         reacted && "bg-[var(--color-accent)]/10",
                       )}
                     >
@@ -289,14 +289,27 @@ export function ReactionTooltip({ reactors }: { reactors: Principal[] }) {
         className="max-h-48 space-y-1.5 overflow-y-auto overscroll-contain"
         aria-label="Reacted by"
       >
-        {reactors.map((reactor) => (
-          <li
-            key={`${reactor.type}:${reactor.id}`}
-            className="[overflow-wrap:anywhere]"
-          >
-            {reactor.name?.trim() || reactor.email?.trim() || "Deleted account"}
-          </li>
-        ))}
+        {reactors.map((reactor, idx) => {
+          const agent = isAgent(reactor);
+          const hasIdentity = Boolean(
+            reactor.name?.trim() ||
+            reactor.email?.trim() ||
+            reactor.agent_name?.trim() ||
+            (reactor.type === "service_account" && reactor.id),
+          );
+          const display = hasIdentity ? actorLabel(reactor) : "Deleted account";
+          return (
+            <li
+              key={`${reactor.type}:${reactor.id}:${agent ? "agent" : "human"}:${reactor.via ?? ""}:${reactor.agent_name ?? ""}:${idx}`}
+              className="flex items-center gap-1.5 [overflow-wrap:anywhere]"
+            >
+              {agent ? (
+                <Bot className="h-3 w-3 shrink-0 text-blue-400" aria-hidden="true" />
+              ) : null}
+              <span>{display}</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

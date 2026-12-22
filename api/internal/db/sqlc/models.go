@@ -9,16 +9,18 @@ import (
 )
 
 type Approval struct {
-	ID           string
-	DocumentID   string
-	VersionID    string
-	Sha256       string
-	ApproverType string
-	ApproverID   string
-	Decision     string
-	Note         string
-	DecidedAt    pgtype.Timestamptz
-	RevokedAt    pgtype.Timestamptz
+	ID                string
+	DocumentID        string
+	VersionID         string
+	Sha256            string
+	ApproverType      string
+	ApproverID        string
+	Decision          string
+	Note              string
+	DecidedAt         pgtype.Timestamptz
+	RevokedAt         pgtype.Timestamptz
+	ApproverVia       string
+	ApproverAgentName string
 }
 
 type ApprovalEventOutbox struct {
@@ -42,14 +44,16 @@ type ApprovalNotificationOutbox struct {
 }
 
 type ApprovalRequest struct {
-	ID              string
-	DocumentID      string
-	ApproverType    string
-	ApproverID      string
-	RequestedByType string
-	RequestedByID   string
-	CreatedAt       pgtype.Timestamptz
-	RevokedAt       pgtype.Timestamptz
+	ID                   string
+	DocumentID           string
+	ApproverType         string
+	ApproverID           string
+	RequestedByType      string
+	RequestedByID        string
+	CreatedAt            pgtype.Timestamptz
+	RevokedAt            pgtype.Timestamptz
+	RequestedByVia       string
+	RequestedByAgentName string
 }
 
 type CliCredential struct {
@@ -80,6 +84,8 @@ type Comment struct {
 	RootCommentID      string
 	Edited             bool
 	AnchorSeq          pgtype.Int8
+	AuthorVia          string
+	AuthorAgentName    string
 }
 
 // Structured principals mentioned in comment bodies. Mention metadata grants no access; future notification delivery must re-check effective document access and apply rate limits.
@@ -122,8 +128,10 @@ type CommentReaction struct {
 	PrincipalType string
 	PrincipalID   string
 	// Stable ASCII slug from a fixed set, not a literal emoji character, so the value is URL-safe and each client chooses its own glyph. The CHECK keeps an old pod or a direct SQL writer from storing a slug clients cannot render.
-	Emoji     string
-	CreatedAt pgtype.Timestamptz
+	Emoji        string
+	CreatedAt    pgtype.Timestamptz
+	ActorVia     string
+	ActorIsAgent bool
 }
 
 // One row per (thread, reader): the last time the reader read the thread. Only the root comment of a thread has rows. Readers who never opened a thread have no row, and every message by someone else in it is unread for them.
@@ -132,6 +140,7 @@ type CommentRead struct {
 	PrincipalType string
 	PrincipalID   string
 	ReadAt        pgtype.Timestamptz
+	ReaderIsAgent bool
 }
 
 type Document struct {
@@ -194,16 +203,18 @@ type DocumentKv struct {
 }
 
 type DocumentKvEvent struct {
-	DocumentID     string
-	Revision       int64
-	Changes        []byte
-	UpdatedAt      pgtype.Timestamptz
-	UpdatedByType  string
-	UpdatedByID    string
-	UpdatedByEmail string
-	UpdatedByName  string
-	Kind           string
-	Data           []byte
+	DocumentID         string
+	Revision           int64
+	Changes            []byte
+	UpdatedAt          pgtype.Timestamptz
+	UpdatedByType      string
+	UpdatedByID        string
+	UpdatedByEmail     string
+	UpdatedByName      string
+	Kind               string
+	Data               []byte
+	UpdatedByVia       string
+	UpdatedByAgentName string
 }
 
 type DocumentLabel struct {
@@ -232,6 +243,7 @@ type DocumentOp struct {
 	Replacements []byte
 	Sum          uint32
 	CreatedAt    pgtype.Timestamptz
+	AuthorVia    string
 }
 
 type DocumentWorkspaceEntry struct {
@@ -382,27 +394,31 @@ type User struct {
 }
 
 type Version struct {
-	ID              string
-	DocumentID      string
-	Number          int32
-	HtmlBlobKey     string
-	Sha256          string
-	ParentVersionID pgtype.Text
-	CreatedByType   string
-	CreatedByID     string
-	ChangeSummary   string
-	CreatedAt       pgtype.Timestamptz
-	SearchText      pgtype.Text
-	SearchVector    interface{}
-	ClientChangeID  pgtype.Text
-	Seq             int64
-	SealedAt        pgtype.Timestamptz
-	SittingID       pgtype.Text
+	ID                 string
+	DocumentID         string
+	Number             int32
+	HtmlBlobKey        string
+	Sha256             string
+	ParentVersionID    pgtype.Text
+	CreatedByType      string
+	CreatedByID        string
+	ChangeSummary      string
+	CreatedAt          pgtype.Timestamptz
+	SearchText         pgtype.Text
+	SearchVector       interface{}
+	ClientChangeID     pgtype.Text
+	Seq                int64
+	SealedAt           pgtype.Timestamptz
+	SittingID          pgtype.Text
+	CreatedByVia       string
+	CreatedByAgentName string
 }
 
 type VersionAuthor struct {
-	VersionID  string
-	AuthorType string
-	AuthorID   string
-	CreatedAt  pgtype.Timestamptz
+	VersionID     string
+	AuthorType    string
+	AuthorID      string
+	CreatedAt     pgtype.Timestamptz
+	AuthorVia     string
+	AuthorIsAgent bool
 }

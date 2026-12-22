@@ -126,7 +126,7 @@ func (s *Store) enqueueDocumentAccessChanges(ctx context.Context, tx pgx.Tx, doc
 	reasons := make([]string, 0, len(before))
 	for recipientID, previousRole := range before {
 		nextRole := after[recipientID]
-		if previousRole == nextRole || (actor.Type == auth.PrincipalUser && actor.ID == recipientID) {
+		if previousRole == nextRole || (actor.Type == auth.PrincipalUser && !actor.IsAgent() && actor.ID == recipientID) {
 			continue
 		}
 		recipientIDs = append(recipientIDs, recipientID)
@@ -398,7 +398,7 @@ func (s *Store) enqueueCommentNotifications(ctx context.Context, tx pgx.Tx, comm
 	FROM comments c
 	JOIN documents d ON d.id=c.document_id
 	JOIN resolved_subscriptions subscription ON subscription.comment_id=c.id
-	WHERE c.id=$1 AND NOT (c.author_type='user' AND c.author_id=subscription.recipient_id)
+	WHERE c.id=$1 AND NOT (c.author_type='user' AND c.author_id=subscription.recipient_id AND c.author_via='')
 	AND EXISTS(SELECT 1 FROM users WHERE id=subscription.recipient_id)
 	AND NOT EXISTS(SELECT 1 FROM notification_preferences p WHERE p.principal_type='user' AND p.principal_id=subscription.recipient_id AND NOT p.enabled)
 	AND NOT EXISTS(SELECT 1 FROM document_notification_mutes m WHERE m.principal_type='user' AND m.principal_id=subscription.recipient_id AND m.document_id=d.id)
@@ -416,7 +416,7 @@ func (s *Store) enqueueNewCommentMentionNotifications(ctx context.Context, tx pg
 		SELECT c.id, recipient.id, 'mention'
 		FROM comments c JOIN documents d ON d.id=c.document_id
 		CROSS JOIN unnest($2::text[]) AS recipient(id)
-		WHERE c.id=$1 AND NOT (c.author_type='user' AND c.author_id=recipient.id)
+		WHERE c.id=$1 AND NOT (c.author_type='user' AND c.author_id=recipient.id AND c.author_via='')
 		AND NOT EXISTS(SELECT 1 FROM notification_preferences p WHERE p.principal_type='user' AND p.principal_id=recipient.id AND NOT p.enabled)
 		AND NOT EXISTS(SELECT 1 FROM document_notification_mutes m WHERE m.principal_type='user' AND m.principal_id=recipient.id AND m.document_id=d.id)
 		ON CONFLICT(comment_id,recipient_id) DO UPDATE SET reason='mention', attempts=0, available_at=LEAST(queued.available_at, now()), finished_providers='{}'`, commentID, recipientIDs)
@@ -442,13 +442,13 @@ func (s *Store) enqueueApprovalNotification(ctx context.Context, tx pgx.Tx, docu
 	)
 	INSERT INTO approval_notification_outbox(document_id,approver_type,approver_id,reason,recipient_id)
 	SELECT $1,$2,$3,$4,recipient.user_id FROM recipient
-	WHERE recipient.user_id IS NOT NULL AND NOT ($5='user' AND recipient.user_id=$6)
+	WHERE recipient.user_id IS NOT NULL AND NOT ($5='user' AND NOT $7::bool AND recipient.user_id=$6)
 	AND EXISTS(SELECT 1 FROM users WHERE id=recipient.user_id)
 	AND NOT EXISTS(SELECT 1 FROM notification_preferences p WHERE p.principal_type='user' AND p.principal_id=recipient.user_id AND NOT p.enabled)
 	AND NOT EXISTS(SELECT 1 FROM document_notification_mutes m WHERE m.principal_type='user' AND m.principal_id=recipient.user_id AND m.document_id=$1)
 	ON CONFLICT(document_id,approver_type,approver_id,reason) DO UPDATE SET
 		recipient_id=excluded.recipient_id,attempts=0,available_at=now(),created_at=now(),finished_providers='{}'`,
-		documentID, approver.Type, approver.ID, reason, actor.Type, actor.ID)
+		documentID, approver.Type, approver.ID, reason, actor.Type, actor.ID, actor.IsAgent())
 	return err
 }
 

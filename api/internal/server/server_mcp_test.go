@@ -71,6 +71,7 @@ var expectedMCPTools = []string{
 	"revoke_folder_grant",
 	"revoke_service_account_key",
 	"search_folders",
+	"set_agent_status",
 	"set_document_labels",
 	"share_document",
 	"share_folder",
@@ -80,6 +81,7 @@ var expectedMCPTools = []string{
 	"update_document_grant",
 	"update_folder_grant",
 	"update_service_account",
+	"watch_comments",
 	"whoami",
 }
 

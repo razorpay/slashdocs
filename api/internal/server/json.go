@@ -12,6 +12,9 @@ type principalResponse struct {
 	Email      string             `json:"email,omitempty"`
 	Name       string             `json:"name,omitempty"`
 	PictureURL string             `json:"picture_url,omitempty"`
+	Agent      bool               `json:"agent,omitempty"`
+	Via        auth.ActorVia      `json:"via,omitempty"`
+	AgentName  string             `json:"agent_name,omitempty"`
 }
 
 // userResponse is principalResponse without the "type" field, for endpoints
@@ -137,7 +140,17 @@ func userJSON(p auth.Principal) userResponse {
 }
 
 func principalJSON(p auth.Principal) principalResponse {
-	return principalResponse{Type: p.Type, ID: p.ID, Email: p.Email, Name: p.Name, PictureURL: p.PictureURL}
+	p = p.NormalizeActor()
+	return principalResponse{
+		Type:       p.Type,
+		ID:         p.ID,
+		Email:      p.Email,
+		Name:       p.Name,
+		PictureURL: p.PictureURL,
+		Agent:      p.Agent,
+		Via:        p.Via,
+		AgentName:  p.AgentName,
+	}
 }
 
 func commentJSON(cm repo.Comment, placementVersionID string, doc *placementDoc, viewer auth.Principal) commentResponse {
@@ -219,10 +232,9 @@ func commentReactionsJSON(items []repo.CommentReaction, viewer auth.Principal) [
 		}
 		out[i].Count++
 		out[i].Reactors = append(out[i].Reactors, principalJSON(reaction.Principal))
-		// Compare type as well as id: principal ids are only unique within a
-		// principal type, so id alone would conflate a user with a service
-		// account that happens to share it.
-		if reaction.Principal.Type == viewer.Type && reaction.Principal.ID == viewer.ID {
+		// Compare type, id, and actor capacity: a person in the web UI and
+		// their own agent acting over MCP/CLI are distinct reactors.
+		if auth.SameActor(reaction.Principal, viewer) {
 			out[i].Reacted = true
 		}
 	}

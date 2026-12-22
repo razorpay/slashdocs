@@ -30,7 +30,7 @@ func (q *Queries) DeleteCommentMentions(ctx context.Context, commentID string) e
 }
 
 const getComment = `-- name: GetComment :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1
 `
@@ -43,6 +43,8 @@ type GetCommentRow struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	SelectedText       string
 	AnchorJson         []byte
@@ -65,6 +67,8 @@ func (q *Queries) GetComment(ctx context.Context, id string) (GetCommentRow, err
 		&i.AuthorID,
 		&i.AuthorEmail,
 		&i.AuthorName,
+		&i.AuthorVia,
+		&i.AuthorAgentName,
 		&i.Body,
 		&i.SelectedText,
 		&i.AnchorJson,
@@ -79,7 +83,7 @@ func (q *Queries) GetComment(ctx context.Context, id string) (GetCommentRow, err
 }
 
 const getCommentForReply = `-- name: GetCommentForReply :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1
 FOR KEY SHARE
@@ -93,6 +97,8 @@ type GetCommentForReplyRow struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	SelectedText       string
 	AnchorJson         []byte
@@ -115,6 +121,8 @@ func (q *Queries) GetCommentForReply(ctx context.Context, id string) (GetComment
 		&i.AuthorID,
 		&i.AuthorEmail,
 		&i.AuthorName,
+		&i.AuthorVia,
+		&i.AuthorAgentName,
 		&i.Body,
 		&i.SelectedText,
 		&i.AnchorJson,
@@ -129,7 +137,7 @@ func (q *Queries) GetCommentForReply(ctx context.Context, id string) (GetComment
 }
 
 const getCommentForUpdate = `-- name: GetCommentForUpdate :one
-SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
+SELECT id, document_id, created_on_version_id, author_type, author_id, author_email, author_name, author_via, author_agent_name, body, selected_text, anchor_json, status, parent_comment_id, root_comment_id, created_at, resolved_at, edited
 FROM comments
 WHERE id = $1
 FOR UPDATE
@@ -143,6 +151,8 @@ type GetCommentForUpdateRow struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	SelectedText       string
 	AnchorJson         []byte
@@ -165,6 +175,8 @@ func (q *Queries) GetCommentForUpdate(ctx context.Context, id string) (GetCommen
 		&i.AuthorID,
 		&i.AuthorEmail,
 		&i.AuthorName,
+		&i.AuthorVia,
+		&i.AuthorAgentName,
 		&i.Body,
 		&i.SelectedText,
 		&i.AnchorJson,
@@ -225,8 +237,8 @@ func (q *Queries) GetMentionUser(ctx context.Context, id string) (GetMentionUser
 }
 
 const insertComment = `-- name: InsertComment :one
-INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,root_comment_id,anchor_seq)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'open',$1,$11)
+INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,root_comment_id,anchor_seq)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'open',$1,$13)
 RETURNING created_at
 `
 
@@ -238,6 +250,8 @@ type InsertCommentParams struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	SelectedText       string
 	AnchorJson         []byte
@@ -253,6 +267,8 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (p
 		arg.AuthorID,
 		arg.AuthorEmail,
 		arg.AuthorName,
+		arg.AuthorVia,
+		arg.AuthorAgentName,
 		arg.Body,
 		arg.SelectedText,
 		arg.AnchorJson,
@@ -297,8 +313,8 @@ func (q *Queries) InsertCommentMention(ctx context.Context, arg InsertCommentMen
 }
 
 const insertCommentReply = `-- name: InsertCommentReply :one
-INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,'','{}'::jsonb,'open',$9,$10)
+INSERT INTO comments(id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'','{}'::jsonb,'open',$11,$12)
 RETURNING created_at
 `
 
@@ -310,6 +326,8 @@ type InsertCommentReplyParams struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	ParentCommentID    pgtype.Text
 	RootCommentID      string
@@ -324,6 +342,8 @@ func (q *Queries) InsertCommentReply(ctx context.Context, arg InsertCommentReply
 		arg.AuthorID,
 		arg.AuthorEmail,
 		arg.AuthorName,
+		arg.AuthorVia,
+		arg.AuthorAgentName,
 		arg.Body,
 		arg.ParentCommentID,
 		arg.RootCommentID,
@@ -432,7 +452,7 @@ func (q *Queries) ListCommentMentions(ctx context.Context, commentIds []string) 
 }
 
 const listComments = `-- name: ListComments :many
-SELECT id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id,created_at,resolved_at,edited
+SELECT id,document_id,created_on_version_id,author_type,author_id,author_email,author_name,author_via,author_agent_name,body,selected_text,anchor_json,status,parent_comment_id,root_comment_id,created_at,resolved_at,edited
 FROM comments c WHERE c.document_id= $1 AND ($2::text='' OR c.root_comment_id IN (SELECT thread.id FROM comments thread WHERE thread.status= $2)) AND ($3::text='' OR created_on_version_id= $3) AND ($4::text='' OR c.root_comment_id= $4) ORDER BY created_at, id
 `
 
@@ -451,6 +471,8 @@ type ListCommentsRow struct {
 	AuthorID           string
 	AuthorEmail        string
 	AuthorName         string
+	AuthorVia          string
+	AuthorAgentName    string
 	Body               string
 	SelectedText       string
 	AnchorJson         []byte
@@ -484,6 +506,8 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 			&i.AuthorID,
 			&i.AuthorEmail,
 			&i.AuthorName,
+			&i.AuthorVia,
+			&i.AuthorAgentName,
 			&i.Body,
 			&i.SelectedText,
 			&i.AnchorJson,

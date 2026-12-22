@@ -38,6 +38,7 @@ func MaxRole(a, b Role) Role {
 var ErrNotFound = fmt.Errorf("not found: %w", auth.ErrNotFound)
 var ErrConflict = errors.New("conflict")
 var ErrForbidden = errors.New("forbidden")
+var ErrHumanApprovalProtected = fmt.Errorf("agent cannot modify a human approval decision: %w", ErrForbidden)
 var ErrInvalidCommentBody = errors.New("invalid comment body")
 var ErrInvalidCommentMention = errors.New("invalid comment mention")
 

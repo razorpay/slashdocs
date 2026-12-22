@@ -46,22 +46,41 @@ const (
 
 var (
 	presenceSessionPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	// A thread ID in agent presence uses the standard ID charset.
+	presenceThreadPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	// A cursor path holds at most 64 child indexes, separated by dots.
 	cursorPathPattern = regexp.MustCompile(`^(\d{1,5}(\.\d{1,5}){0,63})?$`)
 )
 
+const (
+	agentStatusWatching = "watching"
+	agentStatusWorking  = "working"
+)
+
 // presence is one viewer session's place in a document: the version on screen
 // and a short passage near the top of the viewport. The server adds identity.
+// Agent sessions may also set AgentStatus ("watching" or "working") and the
+// ThreadID they are addressing.
 type presence struct {
-	Session    string       `json:"session"`
-	Version    string       `json:"version,omitempty"`
-	Anchor     *repo.Anchor `json:"anchor,omitempty"`
-	Left       bool         `json:"left,omitempty"`
-	PictureURL string       `json:"picture_url,omitempty"`
+	Session     string       `json:"session"`
+	Version     string       `json:"version,omitempty"`
+	Anchor      *repo.Anchor `json:"anchor,omitempty"`
+	Left        bool         `json:"left,omitempty"`
+	PictureURL  string       `json:"picture_url,omitempty"`
+	AgentStatus string       `json:"agent_status,omitempty"`
+	ThreadID    string       `json:"thread_id,omitempty"`
 }
 
 func (p presence) valid() bool {
 	if !presenceSessionPattern.MatchString(p.Session) || len(p.Version) > maxPresenceVersionSize {
+		return false
+	}
+	switch p.AgentStatus {
+	case "", agentStatusWatching, agentStatusWorking:
+	default:
+		return false
+	}
+	if p.ThreadID != "" && (p.AgentStatus != agentStatusWorking || !presenceThreadPattern.MatchString(p.ThreadID)) {
 		return false
 	}
 	a := p.Anchor
@@ -206,13 +225,21 @@ func (h handlers) postDocumentPresence(c *gin.Context) {
 }
 
 // reportPresence stores where a viewer is. The server sets their picture,
-// and the place of the anchor in the page of the viewer is not stored.
+// and the place of the anchor in the page of the viewer is not stored. Only
+// agent principals may publish an agent status.
 func (h handlers) reportPresence(ctx context.Context, docID string, in presence, actor auth.Principal) error {
 	if !in.valid() {
 		return errInvalidReport
 	}
+	if isReservedMCPAgentSession(in.Session) && !h.mcpAgentSessionOwnedBy(in.Session, actor) {
+		return errInvalidReport
+	}
 	in.Left = false
 	in.PictureURL = actor.PictureURL
+	if !actor.IsAgent() {
+		in.AgentStatus = ""
+		in.ThreadID = ""
+	}
 	if in.Anchor != nil {
 		in.Anchor.DOMPath = ""
 		in.Anchor.Point = nil
@@ -246,10 +273,25 @@ func (h handlers) leavePresence(c *gin.Context, docID, session string) {
 // here is only logged. The repository stores the events of versions itself,
 // in the transactions that open and seal them.
 func (h handlers) announce(c *gin.Context, kind string) {
+	h.announceData(c, kind, nil)
+}
+
+func (h handlers) announceData(c *gin.Context, kind string, payload any) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), liveEventWriteTimeout)
 	defer cancel()
+	var data json.RawMessage
+	if payload != nil {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			slog.WarnContext(ctx, "document event marshal failed",
+				slog.String("kind", kind),
+				slog.Any("error", err))
+			return
+		}
+		data = encoded
+	}
 	docID := c.Param("id")
-	if err := h.deps.repository.AppendDocumentEvent(ctx, docID, kind, nil, *current(c)); err != nil {
+	if err := h.deps.repository.AppendDocumentEvent(ctx, docID, kind, data, *current(c)); err != nil {
 		slog.WarnContext(ctx, "document event announcement failed",
 			slog.String("document_id", docID),
 			slog.String("kind", kind),
@@ -260,20 +302,25 @@ func (h handlers) announce(c *gin.Context, kind string) {
 // commentEvent is the data of a comments event: the thread that changed, as
 // it is at the revision of the event, placed on the current version. It has
 // no read state, which is the reader's own. A thread that is gone has none.
+// Action and CommentID identify the specific mutation that triggered the event
+// (created, replied, updated, resolved, reopened, deleted, moved, reacted,
+// unreacted) so agent callbacks only fire on actionable comment changes.
 type commentEvent struct {
-	ID     string           `json:"id"`
-	Thread *commentResponse `json:"thread,omitempty"`
+	ID        string           `json:"id"`
+	Action    string           `json:"action,omitempty"`
+	CommentID string           `json:"comment_id,omitempty"`
+	Thread    *commentResponse `json:"thread,omitempty"`
 }
 
 // announceThread tells open viewers that a write changed a comment thread,
 // and gives them the thread, so that they do not read the comments again.
-func (h handlers) announceThread(c *gin.Context, threadID string) {
-	h.announceThreadOf(c.Request.Context(), c.Param("id"), threadID, *current(c))
+func (h handlers) announceThread(c *gin.Context, threadID, action, commentID string) {
+	h.announceThreadOf(c.Request.Context(), c.Param("id"), threadID, action, commentID, *current(c))
 }
 
 // announceThreadOf is announceThread off a request. The write already
 // succeeded, so a failure here is only logged.
-func (h handlers) announceThreadOf(ctx context.Context, docID, threadID string, actor auth.Principal) {
+func (h handlers) announceThreadOf(ctx context.Context, docID, threadID, action, commentID string, actor auth.Principal) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveEventWriteTimeout)
 	defer cancel()
 	d, _ := h.deps.repository.GetDocument(ctx, docID)
@@ -286,7 +333,7 @@ func (h handlers) announceThreadOf(ctx context.Context, docID, threadID string, 
 		commentPlacement(root, versionID, doc)
 	}
 	err := h.deps.repository.AppendCommentThreadEvent(ctx, docID, threadID, func(thread []repo.Comment) (json.RawMessage, error) {
-		event := commentEvent{ID: threadID}
+		event := commentEvent{ID: threadID, Action: action, CommentID: commentID}
 		if threads := commentsJSON(thread, versionID, doc, auth.Principal{}); len(threads) > 0 {
 			event.Thread = &threads[0]
 		}

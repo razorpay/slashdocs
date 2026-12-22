@@ -137,7 +137,7 @@ export function CodeBlock({
             // 32px tall at 6px from the top: centered on the first line, so a
             // one-line block centers it too.
             className={cn(
-              "absolute right-1.5 top-1.5 h-8 min-h-8 w-8 rounded-md text-[var(--color-fg-muted)] transition-[background-color,color,opacity,transform] duration-150 ease-out active:scale-[0.96] hover:bg-[var(--color-border)] hover:text-[var(--color-fg)]",
+              "absolute right-1.5 top-1.5 h-8 min-h-8 w-8 rounded-[4px] text-[var(--color-fg-muted)] transition-[background-color,color,opacity,scale] duration-150 ease-out active:scale-[0.96] hover:bg-[var(--color-border)] hover:text-[var(--color-fg)]",
               copy !== "always" && revealOnHover,
             )}
             aria-label={COPY_LABEL[copied || "idle"]}

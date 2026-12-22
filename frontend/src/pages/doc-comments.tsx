@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  Bot,
   ChevronDown,
   ChevronUp,
   CloudOff,
@@ -24,7 +25,12 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { NotificationToggle } from "@/components/notification-toggle";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
-import { principalLabel, samePrincipal } from "@/lib/principals";
+import {
+  isAgent,
+  principalLabel,
+  samePrincipal,
+  shortActorLabel,
+} from "@/lib/principals";
 import { queryKeys } from "@/lib/queryKeys";
 import { anchorLabel, canMovePin } from "@/lib/comment-pins";
 import { inDocumentOrder, nextThread } from "@/lib/comment-order";
@@ -49,6 +55,7 @@ import { rowOut } from "@/lib/motion";
 import { useSelf } from "@/lib/hooks";
 import { useDoc } from "./doc-context";
 import {
+  AgentBadge,
   AgentRequestBadge,
   ComposeField,
   LostWords,
@@ -77,7 +84,7 @@ function Quote({ text }: { text: string }) {
 }
 
 // A small header action, which grows to a 40px target on a touch screen.
-const HEADER_ACTION = "h-7 w-7";
+const HEADER_ACTION = "h-7 w-7 touch:h-10 touch:w-10";
 
 // PlacementBadge tells that a thread is not where it was made, in the version
 // on screen: its text or element is not found, or its pin's element is gone
@@ -132,6 +139,8 @@ export function CommentComposer({
   const {
     docId,
     version,
+    agents = [],
+    openConnectAgent,
     setActiveComment,
     unanchoredComments,
     saveDraft,
@@ -220,9 +229,46 @@ export function CommentComposer({
             <SendingMessage text={create.variables} />
           </div>
         ) : null}
-        {isAgentRequest(text.body) ? (
-          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
-            Agents with access to this document read comments.
+        {agents.length > 0 ? (
+          (() => {
+            const workingCount = agents.filter((a) => a.status === "working").length;
+            const working = workingCount > 0;
+            const name =
+              agents.length === 1
+                ? shortActorLabel(agents[0].principal, principal)
+                : `${agents.length} agents`;
+            const statusText = working
+              ? agents.length === 1
+                ? `${name} is working · new comments queue next`
+                : workingCount === agents.length
+                  ? `${agents.length} agents are working · new comments queue next`
+                  : `${workingCount} of ${agents.length} agents working · new comments queue next`
+              : `${name} ${agents.length === 1 ? "is" : "are"} watching · comments go straight to ${agents.length === 1 ? "it" : "them"}`;
+            return (
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-[var(--color-fg-muted)]">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-[5px] inline-block size-1.5 shrink-0 rounded-full",
+                    working ? "bg-[var(--color-accent)]" : "bg-emerald-500",
+                  )}
+                />
+                <span>{statusText}</span>
+              </p>
+            );
+          })()
+        ) : isAgentRequest(text.body) ? (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--color-fg-muted)]">
+            <span>No agent is watching right now.</span>
+            {openConnectAgent ? (
+              <button
+                type="button"
+                onClick={openConnectAgent}
+                className="relative font-medium text-[var(--color-accent-text)] underline-offset-2 hover:underline after:absolute after:-inset-x-2 after:-inset-y-3"
+              >
+                Connect an agent
+              </button>
+            ) : null}
           </p>
         ) : null}
       </div>
@@ -260,6 +306,7 @@ export function CommentThread({
   const {
     docId,
     comments = [],
+    agents = [],
     commentPositions,
     signIn,
     unanchoredComments,
@@ -270,6 +317,11 @@ export function CommentThread({
     readThread,
     jumpToComment,
   } = useDoc();
+  const workingAgent =
+    c.status === COMMENT_STATUS.open
+      ? agents.find((a) => a.status === "working" && a.threadId === c.id)
+      : undefined;
+  const reducedMotion = useReducedMotion();
   const order =
     c.status === COMMENT_STATUS.open && typeof jumpToComment === "function"
       ? inDocumentOrder(
@@ -313,7 +365,7 @@ export function CommentThread({
           <span className="tabular-nums">
             {position + 1} of {order.length}
           </span>
-          <span className="flex items-center gap-0.5">
+          <span className="flex items-center gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -321,7 +373,7 @@ export function CommentThread({
               onClick={() => step(-1)}
               aria-label="Previous comment"
               tooltip="Previous comment (Shift+N)"
-              className="h-6 w-6 text-[var(--color-fg-muted)]"
+              className="relative h-6 w-6 text-[var(--color-fg-muted)] after:absolute after:-inset-y-1.5 after:inset-x-0 touch:h-9 touch:w-9"
             >
               <ChevronUp className="h-3.5 w-3.5" />
             </Button>
@@ -332,7 +384,7 @@ export function CommentThread({
               onClick={() => step(1)}
               aria-label="Next comment"
               tooltip="Next comment (N)"
-              className="h-6 w-6 text-[var(--color-fg-muted)]"
+              className="relative h-6 w-6 text-[var(--color-fg-muted)] after:absolute after:-inset-y-1.5 after:inset-x-0 touch:h-9 touch:w-9"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </Button>
@@ -369,6 +421,33 @@ export function CommentThread({
         }
       />
       <Replies c={c} docId={docId} />
+      <AnimatePresence initial={false}>
+        {workingAgent ? (
+          <motion.div
+            key={workingAgent.session}
+            role="status"
+            aria-live="polite"
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -2 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="ml-7 mt-2.5 flex items-center gap-1.5 rounded-sm border border-[var(--color-border)] bg-[var(--color-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--color-fg-muted)]"
+          >
+            <span className="relative flex size-2 shrink-0" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-accent)] opacity-50 motion-reduce:hidden" />
+              <span className="relative inline-flex size-2 rounded-full bg-[var(--color-accent)]" />
+            </span>
+            <Bot
+              className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate font-medium text-[var(--color-fg)]">
+              {shortActorLabel(workingAgent.principal, principal)}
+            </span>
+            <span className="shrink-0">is addressing this…</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
       {/* The reply field sits at the replies' level: what you type there
           becomes one of them. It stays in view while a long thread scrolls. */}
       {!signIn ? (
@@ -489,7 +568,7 @@ function useUnsent(): Unsent[] {
 
 const LIST_FILTERS = [...COMMENT_FILTERS, "for you"] as const;
 const LIST_ROW =
-  "w-full rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--color-surface-muted)] focus-visible:-outline-offset-2 aria-[current]:bg-[var(--color-accent-muted)]";
+  "w-full rounded-sm px-2 py-2 text-left transition-colors hover:bg-[var(--color-surface-muted)] focus-visible:-outline-offset-2 aria-[current]:bg-[var(--color-accent-muted)]";
 const countLabel = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 
@@ -528,6 +607,7 @@ export function CommentsList({
     comments,
     commentsLoading,
     commentsError,
+    agents = [],
     notifications,
     principal,
     signIn,
@@ -732,18 +812,34 @@ export function CommentsList({
                     aria-current={c.id === activeComment ? "true" : undefined}
                     className={LIST_ROW}
                   >
-                    <span className="flex items-center gap-2">
-                      <PersonAvatar who={c.author} />
-                      <span className="min-w-0 truncate text-xs font-semibold">
-                        {principalLabel(c.author)}
+                    <span className="flex items-start gap-1.5">
+                      <span className="mt-0.5 shrink-0">
+                        <PersonAvatar who={c.author} />
                       </span>
-                      {c.created_at ? (
-                        <span className="shrink-0 text-[11px] text-[var(--color-fg-muted)]">
-                          <RelativeTime iso={c.created_at} />
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5">
+                        <span className="min-w-0 truncate text-xs font-semibold">
+                          {principalLabel(c.author)}
                         </span>
-                      ) : null}
-                      <AgentRequestBadge c={c} />
-                      <span className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+                        <AgentBadge who={c.author} className="max-w-20" />
+                        {c.created_at ? (
+                          <span className="shrink-0 text-[11px] text-[var(--color-fg-muted)]">
+                            <RelativeTime iso={c.created_at} />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5 self-start pt-0.5 empty:hidden">
+                        {c.status === COMMENT_STATUS.open &&
+                        agents.some(
+                          (a) => a.status === "working" && a.threadId === c.id,
+                        ) ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent-text)]">
+                            <span
+                              aria-hidden="true"
+                              className="size-1.5 rounded-full bg-[var(--color-accent)] animate-pulse motion-reduce:animate-none"
+                            />
+                            Addressing
+                          </span>
+                        ) : null}
                         {c.status === COMMENT_STATUS.resolved ? (
                           <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                             Resolved
@@ -759,6 +855,9 @@ export function CommentsList({
                       </span>
                     </span>
                     <span className="ml-7 block">
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5 empty:hidden">
+                        <AgentRequestBadge c={c} self={principal} />
+                      </span>
                       <Quote text={anchorLabel(c)} />
                       <span className="mt-1 block">
                         <CommentBody text={c.body} mentions={c.mentions} preview />
@@ -769,9 +868,16 @@ export function CommentsList({
                         className="mt-1"
                       />
                       {c.replies?.length ? (
-                        <span className="mt-0.5 block text-xs text-[var(--color-fg-muted)]">
-                          {c.replies.length}{" "}
-                          {c.replies.length === 1 ? "reply" : "replies"}
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-[var(--color-fg-muted)]">
+                          <span>
+                            {c.replies.length}{" "}
+                            {c.replies.length === 1 ? "reply" : "replies"}
+                          </span>
+                          {isAgent(c.replies.at(-1)?.author) ? (
+                            <span className="inline-flex items-center gap-0.5 text-[var(--color-fg-muted)]">
+                              · Agent replied
+                            </span>
+                          ) : null}
                         </span>
                       ) : null}
                     </span>

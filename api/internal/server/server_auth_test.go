@@ -88,7 +88,7 @@ func TestMeWithServiceAccountPrincipal(t *testing.T) {
 	})
 	assertStatus(t, rr, http.StatusOK)
 	assertJSON(t, rr.Body.Bytes(), fmt.Sprintf(`{
-	  "principal": { "type": "service_account", "id": %q },
+	  "principal": { "type": "service_account", "id": %q, "agent": true, "via": "service_account" },
 	  "service_account": {
 	    "id": %q,
 	    "name": "fixture",

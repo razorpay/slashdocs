@@ -27,7 +27,7 @@ import { useIsMobile } from "@/lib/use-media-query";
 import { fadeIn, popIn, resolvedOut, sheetUp } from "@/lib/motion";
 import { useDoc } from "./doc-context";
 import { CommentComposer, CommentThread, DeletedThread } from "./doc-comments";
-import { PersonAvatar } from "./doc-comment-parts";
+import { AgentBadge, PersonAvatar } from "./doc-comment-parts";
 import { CommentBody } from "./doc-comment-text";
 import { useFrameMessage } from "./use-frame-message";
 
@@ -364,15 +364,17 @@ export function CommentPopovers({
                     setCluster(undefined);
                     setActiveComment(c.id);
                   }}
-                  className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--color-surface-muted)] focus-visible:-outline-offset-2"
+                  className="flex w-full items-start gap-2 rounded-sm px-2 py-2 text-left hover:bg-[var(--color-surface-muted)] focus-visible:-outline-offset-2"
                 >
                   <PersonAvatar who={c.author} />
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold">
-                      {principalLabel(c.author)}
+                    <span className="flex items-center gap-1.5 text-xs font-semibold">
+                      <span className="min-w-0 truncate">
+                        {principalLabel(c.author)}
+                      </span>
+                      <AgentBadge who={c.author} />
                       {anchorLabel(c) ? (
-                        <span className="font-normal text-[var(--color-fg-muted)]">
-                          {" "}
+                        <span className="min-w-0 truncate font-normal text-[var(--color-fg-muted)]">
                           on {anchorLabel(c)}
                         </span>
                       ) : null}

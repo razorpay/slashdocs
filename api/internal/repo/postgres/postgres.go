@@ -75,7 +75,7 @@ func (s *Store) ResolveBearerToken(ctx context.Context, tokenHash string) (auth.
 	if err == nil {
 		// Best-effort last-used bookkeeping; a failed touch must not fail auth.
 		_ = s.q.TouchCLIToken(ctx, tokenHash)
-		return auth.Principal{Type: auth.PrincipalType(u.PrincipalType), ID: u.ID, Email: u.Email, Name: u.Name, PictureURL: u.PictureUrl}, nil
+		return auth.Principal{Type: auth.PrincipalType(u.PrincipalType), ID: u.ID, Email: u.Email, Name: u.Name, PictureURL: u.PictureUrl}.WithActor(auth.ViaCLI, ""), nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return auth.Principal{}, err
@@ -87,7 +87,7 @@ func (s *Store) ResolveBearerToken(ctx context.Context, tokenHash string) (auth.
 	if err == nil {
 		// Best-effort last-used bookkeeping; a failed touch must not fail auth.
 		_ = s.q.TouchServiceAccountToken(ctx, tokenHash)
-		return auth.Principal{Type: auth.PrincipalType(sa.PrincipalType), ID: sa.ID, Email: sa.Email, Name: sa.Name, PictureURL: sa.PictureUrl}, nil
+		return auth.Principal{Type: auth.PrincipalType(sa.PrincipalType), ID: sa.ID, Email: sa.Email, Name: sa.Name, PictureURL: sa.PictureUrl}.WithActor(auth.ViaServiceAccount, ""), nil
 	}
 	return auth.Principal{}, err
 }
@@ -363,7 +363,8 @@ func (s *Store) CreateDocument(ctx context.Context, owner auth.Principal, title,
 		}
 		return repo.Document{}, repo.Version{}, err
 	}
-	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, SearchText: searchText(format.Page(html))})
+	owner = owner.NormalizeActor()
+	createdAt, err := q.InsertInitialVersion(ctx, dbsqlc.InsertInitialVersionParams{ID: verID, DocumentID: docID, HtmlBlobKey: blobKey, Sha256: sum, CreatedByType: string(owner.Type), CreatedByID: owner.ID, CreatedByVia: string(owner.EffectiveVia()), CreatedByAgentName: owner.AgentName, SearchText: searchText(format.Page(html))})
 	if err != nil {
 		return repo.Document{}, repo.Version{}, err
 	}
@@ -542,8 +543,9 @@ func (s *Store) CreateComment(ctx context.Context, documentID, versionID, body s
 	if err != nil {
 		return repo.Comment{}, err
 	}
+	author = author.NormalizeActor()
 	id := newID("cmt")
-	createdAt, err := q.InsertComment(ctx, dbsqlc.InsertCommentParams{ID: id, DocumentID: documentID, CreatedOnVersionID: versionID, AuthorType: string(author.Type), AuthorID: author.ID, AuthorEmail: author.Email, AuthorName: author.Name, Body: body, SelectedText: anchor.Quote, AnchorJson: b, AnchorSeq: pgtype.Int8{Int64: seq, Valid: anchor.Point == nil}})
+	createdAt, err := q.InsertComment(ctx, dbsqlc.InsertCommentParams{ID: id, DocumentID: documentID, CreatedOnVersionID: versionID, AuthorType: string(author.Type), AuthorID: author.ID, AuthorEmail: author.Email, AuthorName: author.Name, AuthorVia: string(author.EffectiveVia()), AuthorAgentName: author.AgentName, Body: body, SelectedText: anchor.Quote, AnchorJson: b, AnchorSeq: pgtype.Int8{Int64: seq, Valid: anchor.Point == nil}})
 	if err != nil {
 		return repo.Comment{}, err
 	}
@@ -612,8 +614,9 @@ func (s *Store) CreateCommentReply(ctx context.Context, documentID, parentCommen
 	if rootID == "" {
 		rootID = parent.ID
 	}
+	author = author.NormalizeActor()
 	id := newID("cmt")
-	createdAt, err := q.InsertCommentReply(ctx, dbsqlc.InsertCommentReplyParams{ID: id, DocumentID: documentID, CreatedOnVersionID: parent.VersionID, AuthorType: string(author.Type), AuthorID: author.ID, AuthorEmail: author.Email, AuthorName: author.Name, Body: body, ParentCommentID: pgtype.Text{String: parent.ID, Valid: true}, RootCommentID: rootID})
+	createdAt, err := q.InsertCommentReply(ctx, dbsqlc.InsertCommentReplyParams{ID: id, DocumentID: documentID, CreatedOnVersionID: parent.VersionID, AuthorType: string(author.Type), AuthorID: author.ID, AuthorEmail: author.Email, AuthorName: author.Name, AuthorVia: string(author.EffectiveVia()), AuthorAgentName: author.AgentName, Body: body, ParentCommentID: pgtype.Text{String: parent.ID, Valid: true}, RootCommentID: rootID})
 	if err != nil {
 		return repo.Comment{}, err
 	}
@@ -768,34 +771,42 @@ func commentReactionsByID(ctx context.Context, q *dbsqlc.Queries, commentIDs []s
 		return nil, err
 	}
 	for _, row := range rows {
+		p := auth.Principal{
+			Type:  auth.PrincipalType(row.PrincipalType),
+			ID:    row.PrincipalID,
+			Name:  row.PrincipalName,
+			Email: row.PrincipalEmail,
+		}.WithActor(auth.ActorVia(row.ActorVia), "")
+		if row.ActorIsAgent && !p.Agent {
+			p.Agent = true
+		}
 		byID[row.CommentID] = append(byID[row.CommentID], repo.CommentReaction{
-			Principal: auth.Principal{
-				Type:  auth.PrincipalType(row.PrincipalType),
-				ID:    row.PrincipalID,
-				Name:  row.PrincipalName,
-				Email: row.PrincipalEmail,
-			},
-			Emoji: row.Emoji,
+			Principal: p,
+			Emoji:     row.Emoji,
 		})
 	}
 	return byID, nil
 }
 
 func (s *Store) PutCommentReaction(ctx context.Context, commentID string, p auth.Principal, emoji string) error {
+	p = p.NormalizeActor()
 	return s.q.PutCommentReaction(ctx, dbsqlc.PutCommentReactionParams{
-		CommentID: commentID, PrincipalType: string(p.Type), PrincipalID: p.ID, Emoji: emoji,
+		CommentID: commentID, PrincipalType: string(p.Type), PrincipalID: p.ID,
+		ActorVia: string(p.EffectiveVia()), ActorIsAgent: p.IsAgent(), Emoji: emoji,
 	})
 }
 
 func (s *Store) DeleteCommentReaction(ctx context.Context, commentID string, p auth.Principal, emoji string) error {
+	p = p.NormalizeActor()
 	return s.q.DeleteCommentReaction(ctx, dbsqlc.DeleteCommentReactionParams{
-		CommentID: commentID, PrincipalType: string(p.Type), PrincipalID: p.ID, Emoji: emoji,
+		CommentID: commentID, PrincipalType: string(p.Type), PrincipalID: p.ID,
+		ActorIsAgent: p.IsAgent(), Emoji: emoji,
 	})
 }
 
 func (s *Store) MarkCommentThreadRead(ctx context.Context, documentID, threadID string, reader auth.Principal) error {
 	marked, err := s.q.MarkCommentThreadRead(ctx, dbsqlc.MarkCommentThreadReadParams{
-		PrincipalType: string(reader.Type), PrincipalID: reader.ID, ThreadID: threadID, DocumentID: documentID,
+		PrincipalType: string(reader.Type), PrincipalID: reader.ID, ReaderIsAgent: reader.IsAgent(), ThreadID: threadID, DocumentID: documentID,
 	})
 	if err == nil && marked == 0 {
 		return repo.ErrNotFound
@@ -805,7 +816,7 @@ func (s *Store) MarkCommentThreadRead(ctx context.Context, documentID, threadID 
 
 func (s *Store) UnreadCommentThreads(ctx context.Context, documentID string, reader auth.Principal) ([]string, error) {
 	return s.q.ListUnreadCommentThreads(ctx, dbsqlc.ListUnreadCommentThreadsParams{
-		PrincipalType: string(reader.Type), PrincipalID: reader.ID, DocumentID: documentID,
+		PrincipalType: string(reader.Type), PrincipalID: reader.ID, DocumentID: documentID, ReaderIsAgent: reader.IsAgent(),
 	})
 }
 
@@ -1246,7 +1257,7 @@ func (s *Store) ListVersions(ctx context.Context, documentID string) ([]repo.Ver
 		sitting := cmp.Or(r.SittingID, r.ID)
 		if newest, ok := sittings[sitting]; ok {
 			for _, a := range v.Authors {
-				if !slices.ContainsFunc(out[newest].Authors, func(b auth.Principal) bool { return a.Type == b.Type && a.ID == b.ID }) {
+				if !slices.ContainsFunc(out[newest].Authors, func(b auth.Principal) bool { return auth.SameActor(a, b) }) {
 					out[newest].Authors = append(out[newest].Authors, a)
 				}
 			}
@@ -1277,11 +1288,25 @@ func (s *Store) GetVersion(ctx context.Context, id string) (repo.Version, error)
 // versions of its document. Its authors are its creator, and then the other
 // people whose operations it holds.
 func versionFromRow(r dbsqlc.GetVersionRow, writers []dbsqlc.ListVersionAuthorsRow) repo.Version {
-	v := repo.Version{ID: r.ID, Number: int(r.Number), DocumentID: r.DocumentID, CreatedBy: auth.Principal{Type: auth.PrincipalType(r.CreatedByType), ID: r.CreatedByID, Email: r.CreatedByEmail, Name: r.CreatedByName, PictureURL: r.CreatedByPictureUrl}, ChangeSummary: r.ChangeSummary, SHA256: r.Sha256, CreatedAt: pgTimeRFC3339(r.CreatedAt), EditedAt: pgTimeRFC3339(r.EditedAt), Open: r.Open, Seq: r.Seq}
+	createdBy := auth.Principal{
+		Type: auth.PrincipalType(r.CreatedByType), ID: r.CreatedByID,
+		Email: r.CreatedByEmail, Name: r.CreatedByName, PictureURL: r.CreatedByPictureUrl,
+	}.WithActor(auth.ActorVia(r.CreatedByVia), r.CreatedByAgentName)
+	v := repo.Version{ID: r.ID, Number: int(r.Number), DocumentID: r.DocumentID, CreatedBy: createdBy, ChangeSummary: r.ChangeSummary, SHA256: r.Sha256, CreatedAt: pgTimeRFC3339(r.CreatedAt), EditedAt: pgTimeRFC3339(r.EditedAt), Open: r.Open, Seq: r.Seq}
 	v.Authors = []auth.Principal{v.CreatedBy}
 	for _, w := range writers {
-		if w.VersionID == v.ID && (w.AuthorType != r.CreatedByType || w.AuthorID != r.CreatedByID) {
-			v.Authors = append(v.Authors, auth.Principal{Type: auth.PrincipalType(w.AuthorType), ID: w.AuthorID, Email: w.AuthorEmail, Name: w.AuthorName, PictureURL: w.AuthorPictureUrl})
+		if w.VersionID != v.ID {
+			continue
+		}
+		author := auth.Principal{
+			Type: auth.PrincipalType(w.AuthorType), ID: w.AuthorID,
+			Email: w.AuthorEmail, Name: w.AuthorName, PictureURL: w.AuthorPictureUrl,
+		}.WithActor(auth.ActorVia(w.AuthorVia), "")
+		if w.AuthorIsAgent && !author.Agent {
+			author.Agent = true
+		}
+		if !auth.SameActor(author, v.CreatedBy) {
+			v.Authors = append(v.Authors, author)
 		}
 	}
 	return v
@@ -1646,6 +1671,45 @@ func (s *Store) ListDocumentKVEvents(ctx context.Context, documentID string, aft
 	return out, nil
 }
 
+// ListDocumentNonPresenceEvents returns persisted document events after
+// afterRevision excluding ephemeral presence heartbeats so agent replay and
+// events/poll are never starved by viewer heartbeats.
+func (s *Store) ListDocumentNonPresenceEvents(ctx context.Context, documentID string, afterRevision int64, limit int32) ([]repo.DocumentKVEvent, error) {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(ctx, tx)
+	q := s.q.WithTx(tx)
+	if _, err := q.GetDocumentOwner(ctx, documentID); errors.Is(err, pgx.ErrNoRows) {
+		return nil, repo.ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := q.ListDocumentNonPresenceEventsAfter(ctx, dbsqlc.ListDocumentNonPresenceEventsAfterParams{
+		DocumentID: documentID,
+		Revision:   afterRevision,
+		Limit:      limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out, err := documentKVEvents(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *Store) ListDocumentPresence(ctx context.Context, documentID string, maxAge time.Duration) ([]repo.DocumentKVEvent, error) {
 	maxAgeSeconds := int64(maxAge / time.Second)
 	if maxAgeSeconds > math.MaxInt32 {
@@ -1673,7 +1737,7 @@ func documentKVEvents(rows []dbsqlc.DocumentKvEvent) ([]repo.DocumentKVEvent, er
 			ID:    row.UpdatedByID,
 			Email: row.UpdatedByEmail,
 			Name:  row.UpdatedByName,
-		}
+		}.WithActor(auth.ActorVia(row.UpdatedByVia), row.UpdatedByAgentName)
 		out = append(out, repo.DocumentKVEvent{
 			DocumentID: row.DocumentID,
 			Revision:   row.Revision,
@@ -1703,6 +1767,7 @@ func (s *Store) PatchDocumentKV(ctx context.Context, documentID string, set map[
 	if err != nil {
 		return repo.DocumentKVPatchResult{}, err
 	}
+	actor = actor.NormalizeActor()
 	if len(set) == 0 && len(deleteKeys) == 0 {
 		if err := tx.Commit(ctx); err != nil {
 			return repo.DocumentKVPatchResult{}, err
@@ -1732,7 +1797,7 @@ func (s *Store) PatchDocumentKV(ctx context.Context, documentID string, set map[
 	}
 	// PostgreSQL delivers NOTIFY only if this transaction commits, so listeners
 	// can never observe a revision whose KV rows or event-log row rolled back.
-	if err := insertAndNotifyDocumentKVEvent(ctx, q, dbsqlc.InsertDocumentKVEventParams{DocumentID: documentID, Revision: rev, Kind: repo.DocumentEventKV, Changes: rawChanges, UpdatedByType: actorType, UpdatedByID: actor.ID, UpdatedByEmail: actor.Email, UpdatedByName: actor.Name}); err != nil {
+	if err := insertAndNotifyDocumentKVEvent(ctx, q, dbsqlc.InsertDocumentKVEventParams{DocumentID: documentID, Revision: rev, Kind: repo.DocumentEventKV, Changes: rawChanges, UpdatedByType: actorType, UpdatedByID: actor.ID, UpdatedByEmail: actor.Email, UpdatedByName: actor.Name, UpdatedByVia: string(actor.EffectiveVia()), UpdatedByAgentName: actor.AgentName}); err != nil {
 		return repo.DocumentKVPatchResult{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1800,11 +1865,12 @@ func (s *Store) AppendCommentThreadEvent(ctx context.Context, documentID, thread
 // appendDocumentEvent gives a live event the next revision of the document,
 // whose row the transaction holds locked.
 func appendDocumentEvent(ctx context.Context, q *dbsqlc.Queries, documentID, kind string, data json.RawMessage, actor auth.Principal) error {
+	actor = actor.NormalizeActor()
 	rev, err := q.GetDocumentKVRevision(ctx, documentID)
 	if err != nil {
 		return err
 	}
-	return insertAndNotifyDocumentKVEvent(ctx, q, dbsqlc.InsertDocumentKVEventParams{DocumentID: documentID, Revision: rev + 1, Kind: kind, Changes: []byte("[]"), Data: data, UpdatedByType: string(actor.Type), UpdatedByID: actor.ID, UpdatedByEmail: actor.Email, UpdatedByName: actor.Name})
+	return insertAndNotifyDocumentKVEvent(ctx, q, dbsqlc.InsertDocumentKVEventParams{DocumentID: documentID, Revision: rev + 1, Kind: kind, Changes: []byte("[]"), Data: data, UpdatedByType: string(actor.Type), UpdatedByID: actor.ID, UpdatedByEmail: actor.Email, UpdatedByName: actor.Name, UpdatedByVia: string(actor.EffectiveVia()), UpdatedByAgentName: actor.AgentName})
 }
 
 func insertAndNotifyDocumentKVEvent(ctx context.Context, q *dbsqlc.Queries, event dbsqlc.InsertDocumentKVEventParams) error {
@@ -1897,7 +1963,7 @@ func docFromSearch(r dbsqlc.SearchDocumentsRow) repo.Document {
 	return d
 }
 func commentFromGet(r dbsqlc.GetCommentRow) repo.Comment {
-	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}, Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
+	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}.WithActor(auth.ActorVia(r.AuthorVia), r.AuthorAgentName), Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
 	if r.ParentCommentID.Valid {
 		c.ParentCommentID = r.ParentCommentID.String
 	}
@@ -1907,7 +1973,7 @@ func commentFromGet(r dbsqlc.GetCommentRow) repo.Comment {
 	return c
 }
 func commentFromReply(r dbsqlc.GetCommentForReplyRow) repo.Comment {
-	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}, Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
+	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}.WithActor(auth.ActorVia(r.AuthorVia), r.AuthorAgentName), Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
 	if r.ParentCommentID.Valid {
 		c.ParentCommentID = r.ParentCommentID.String
 	}
@@ -1915,7 +1981,7 @@ func commentFromReply(r dbsqlc.GetCommentForReplyRow) repo.Comment {
 	return c
 }
 func commentFromUpdate(r dbsqlc.GetCommentForUpdateRow, bodyChanged bool) repo.Comment {
-	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}, Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited || bodyChanged}
+	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}.WithActor(auth.ActorVia(r.AuthorVia), r.AuthorAgentName), Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited || bodyChanged}
 	if r.ParentCommentID.Valid {
 		c.ParentCommentID = r.ParentCommentID.String
 	}
@@ -1923,7 +1989,7 @@ func commentFromUpdate(r dbsqlc.GetCommentForUpdateRow, bodyChanged bool) repo.C
 	return c
 }
 func commentFromList(r dbsqlc.ListCommentsRow) repo.Comment {
-	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}, Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
+	c := repo.Comment{ID: r.ID, DocumentID: r.DocumentID, VersionID: r.CreatedOnVersionID, Author: auth.Principal{Type: auth.PrincipalType(r.AuthorType), ID: r.AuthorID, Email: r.AuthorEmail, Name: r.AuthorName}.WithActor(auth.ActorVia(r.AuthorVia), r.AuthorAgentName), Body: r.Body, SelectedText: r.SelectedText, Status: r.Status, RootCommentID: r.RootCommentID, CreatedAt: pgTimeRFC3339(r.CreatedAt), ResolvedAt: pgTimeRFC3339(r.ResolvedAt), Edited: r.Edited}
 	if r.ParentCommentID.Valid {
 		c.ParentCommentID = r.ParentCommentID.String
 	}

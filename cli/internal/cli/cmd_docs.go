@@ -48,6 +48,7 @@ func docsCmd(g *globals, out io.Writer) *cobra.Command {
 		versionsCmd(g, out),
 		commentsCmd(g, out),
 		waitCmd(g, out),
+		watchCmd(g, out),
 		documentLabelsCmd(g, out),
 		grantsCmd(g, out),
 		approversCmd(g, out),

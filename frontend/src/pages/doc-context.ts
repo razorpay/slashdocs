@@ -11,7 +11,11 @@ import type { CommentDraft, DraftText } from "@/lib/comment-drafts";
 import type { Region, ScriptChange } from "../../bridge/source-pieces";
 import type { DocUpdate } from "./doc-update-banner";
 import type { Loads } from "./live-load";
-import type { CursorListener, DocumentKVListener } from "./use-document-stream";
+import type {
+  CursorListener,
+  DocumentKVListener,
+  LiveAgent,
+} from "./use-document-stream";
 
 // What a new comment anchors to, from the render bridge: a text selection, or
 // a spot in an element (anchor.point). `anchor` is present only when the
@@ -90,6 +94,10 @@ export type DocContextValue = {
   comments: Comment[];
   commentsLoading: boolean;
   commentsError: boolean;
+  // Connected agents watching or addressing comments on this document.
+  agents?: LiveAgent[];
+  // Opens the dialog showing how to connect an MCP or CLI agent to this doc.
+  openConnectAgent?: () => void;
   // The server can notify about comments. `slashdocs local` cannot.
   notifications: boolean;
   principal?: Principal;

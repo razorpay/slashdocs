@@ -1,5 +1,5 @@
 import type { Comment, DocumentKVEvent, Principal } from "@/api";
-import { samePrincipal } from "@/lib/principals";
+import { sameActor } from "@/lib/principals";
 
 // The data of a comments event: the thread that changed, as it is now. It
 // has no read state, which is the reader's own. A thread that is gone has no
@@ -25,15 +25,16 @@ export function withThread(
 }
 
 // forReader gives a thread the read state of the reader. They reacted where
-// they are among the reactors. A message by someone else that the thread did
-// not have before makes it unread, as the server does.
+// their own human actor is among the reactors. A message by someone else (or
+// by their own agent) that the thread did not have before makes it unread, as
+// the server does.
 function forReader(thread: Comment, before?: Comment, reader?: Principal): Comment {
   const known = new Set(messages(before).map((m) => m.id));
   const reacted = (c: Comment): Comment => ({
     ...c,
     reactions: c.reactions?.map((r) => ({
       ...r,
-      reacted: !!r.reactors?.some((p) => samePrincipal(p, reader)),
+      reacted: !!r.reactors?.some((p) => sameActor(p, reader)),
     })),
   });
   return {
@@ -42,9 +43,7 @@ function forReader(thread: Comment, before?: Comment, reader?: Principal): Comme
     unread:
       !!reader &&
       (!!before?.unread ||
-        messages(thread).some(
-          (m) => !known.has(m.id) && !samePrincipal(m.author, reader),
-        )),
+        messages(thread).some((m) => !known.has(m.id) && !sameActor(m.author, reader))),
   };
 }
 

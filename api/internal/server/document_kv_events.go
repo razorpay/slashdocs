@@ -275,6 +275,10 @@ func (h handlers) openDocumentStream(c *gin.Context) (*documentKVStream, <-chan 
 		badRequest(c, "invalid presence session")
 		return nil, nil, false
 	}
+	if isReservedMCPAgentSession(session) && !h.mcpAgentSessionOwnedBy(session, *current(c)) {
+		forbidden(c, "cannot use another actor's agent session")
+		return nil, nil, false
+	}
 	fromLiveEdge := c.Query("after_revision") == "" && c.GetHeader("Last-Event-ID") == ""
 	afterRevision, err := parseKVEventRevision(c.Query("after_revision"))
 	if err != nil {
