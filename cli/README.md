@@ -146,6 +146,8 @@ The command installs the `slashdocs` skill into `~/.agents/skills/slashdocs/SKIL
 
 The CLI updates itself from the server it uses. It installs only a newer release that a slashdocs signing private key signs, so a server cannot make the CLI run code that the maintainers did not release. Builds get the trusted public keys at build time. See [docs/releasing.md](../docs/releasing.md#cli-signing-keys).
 
+An update also installs the skill of the new version (see above). To turn automatic updates off, set `SLASHDOCS_DISABLE_AUTO_UPDATE=1`, and run `slashdocs update` to update by hand. A CLI built without a signing key never updates itself: install it again to update it.
+
 ## Output
 
 Use `--json` for machine-readable output. Without `--json`, commands print concise human-readable summaries.
