@@ -67,21 +67,25 @@ function trackUntil(el: Locator, done: Promise<unknown>): Promise<number[]> {
     .then(async (tops) => (await done, tops));
 }
 
-// track gives the top of el on each frame for ms, from now.
-function trackFor(el: Locator, ms: number): Promise<number[]> {
+// track gives the top, or the left, of el on each frame for ms, from now.
+function trackFor(
+  el: Locator,
+  ms: number,
+  side: "top" | "left" = "top",
+): Promise<number[]> {
   return el.evaluate(
-    (node, ms) =>
+    (node, [ms, side]) =>
       new Promise<number[]>((resolve) => {
-        const tops: number[] = [];
+        const places: number[] = [];
         const end = performance.now() + ms;
         const step = () => {
-          tops.push(node.getBoundingClientRect().top);
+          places.push(node.getBoundingClientRect()[side]);
           if (performance.now() < end) requestAnimationFrame(step);
-          else resolve(tops);
+          else resolve(places);
         };
         step();
       }),
-    ms,
+    [ms, side] as const,
   );
 }
 
@@ -262,12 +266,13 @@ test.describe("at 1440x900", () => {
       (await frame.boundingBox())!,
     ];
 
+    // Each frame from the click on, rather than one sample at a set time
+    // after it, which a fast runner takes after the glide ends.
+    const tracked = trackFor(text, 900, "left");
     await page.getByRole("button", { name: "Comments", exact: true }).click();
     const list = page.getByRole("dialog", { name: "Comments" });
     await expect(list).toBeVisible();
-    await page.waitForTimeout(60);
-    const midway = (await text.boundingBox())!;
-    await page.waitForTimeout(400);
+    const lefts = await tracked;
     const after = (await text.boundingBox())!;
     const listBox = (await list.boundingBox())!;
 
@@ -275,8 +280,11 @@ test.describe("at 1440x900", () => {
     expect((await frame.boundingBox())!.width).toBe(frameBefore.width);
     expect(after.width).toBe(before.width);
     expect(after.x).toBeLessThan(before.x);
-    expect(midway.x).toBeGreaterThan(after.x);
     expect(after.x + after.width).toBeLessThanOrEqual(listBox.x);
+    // It glides: some frame shows the words between where they start and end.
+    const [start, end] = [lefts[0], lefts[lefts.length - 1]];
+    expect(end).toBeLessThan(start);
+    expect(lefts.some((left) => left < start && left > end)).toBe(true);
 
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
