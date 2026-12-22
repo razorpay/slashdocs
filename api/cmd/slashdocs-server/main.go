@@ -231,6 +231,7 @@ type deploymentSettings struct {
 	orgName              string
 	allowedOAuthDomains  []string
 	defaultDocPermission repo.Role
+	brand                server.Brand
 }
 
 func loadDeploymentSettings() (deploymentSettings, error) {
@@ -250,12 +251,53 @@ func loadDeploymentSettings() (deploymentSettings, error) {
 	if err != nil {
 		return deploymentSettings{}, err
 	}
+	brand, err := loadBrand(os.Getenv, os.ReadFile)
+	if err != nil {
+		return deploymentSettings{}, err
+	}
 	return deploymentSettings{
 		name:                 deployment,
 		orgName:              os.Getenv("SLASHDOCS_ORG_NAME"),
 		allowedOAuthDomains:  allowedOAuthDomains,
 		defaultDocPermission: defaultDocPermission,
+		brand:                brand,
 	}, nil
+}
+
+// loadBrand reads the optional brand settings. A logo, dark logo or favicon is
+// a path to an SVG file, and the link preview a path to a PNG file; a file
+// that is missing or not valid stops the server at boot.
+func loadBrand(getenv func(string) string, readFile func(string) ([]byte, error)) (server.Brand, error) {
+	settings := server.BrandSettings{
+		Name:        getenv("SLASHDOCS_BRAND_NAME"),
+		AccentColor: getenv("SLASHDOCS_BRAND_ACCENT_COLOR"),
+		Description: getenv("SLASHDOCS_BRAND_DESCRIPTION"),
+		Gradient:    getenv("SLASHDOCS_BRAND_GRADIENT"),
+	}
+	for _, file := range []struct {
+		env    string
+		target *[]byte
+	}{
+		{"SLASHDOCS_BRAND_LOGO_FILE", &settings.Logo},
+		{"SLASHDOCS_BRAND_LOGO_DARK_FILE", &settings.LogoDark},
+		{"SLASHDOCS_BRAND_FAVICON_FILE", &settings.Favicon},
+		{"SLASHDOCS_BRAND_LINK_PREVIEW_FILE", &settings.LinkPreview},
+	} {
+		path := getenv(file.env)
+		if path == "" {
+			continue
+		}
+		body, err := readFile(path)
+		if err != nil {
+			return server.Brand{}, fmt.Errorf("%s: %w", file.env, err)
+		}
+		*file.target = body
+	}
+	brand, err := server.ParseBrand(settings)
+	if err != nil {
+		return server.Brand{}, fmt.Errorf("SLASHDOCS_BRAND_*: %w", err)
+	}
+	return brand, nil
 }
 
 // loadDefaultDocPermission parses SLASHDOCS_DEFAULT_DOC_PERMISSION, the
@@ -373,6 +415,7 @@ func newApplicationServer(ctx context.Context, store *pgrepo.Store, blobs blob.S
 		AllowedOAuthDomains:       deployment.allowedOAuthDomains,
 		Deployment:                deployment.name,
 		OrgName:                   deployment.orgName,
+		Brand:                     deployment.brand,
 		DefaultDocPermission:      deployment.defaultDocPermission,
 		Featured:                  featured,
 		GitHubClientID:            os.Getenv("SLASHDOCS_GITHUB_CLIENT_ID"),

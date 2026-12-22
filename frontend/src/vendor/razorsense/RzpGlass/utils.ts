@@ -37,6 +37,7 @@ function extractConfig(props: RzpGlassProps): Partial<RzpGlassConfig> {
     assetsPath: _assetsPath,
     gradientMapSrc: _gradientMapSrc,
     gradientMap2Src: _gradientMap2Src,
+    centerGradientMapSrc: _centerGradientMapSrc,
     gradientMapCanvas: _gradientMapCanvas,
     imageSrc: _imageSrc,
     ...config
