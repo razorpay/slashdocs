@@ -1,3 +1,4 @@
+import { productName } from "@/lib/brand";
 import { useTitle } from "@/lib/use-title";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -370,7 +371,7 @@ function EmptyDocs() {
         <h3 className="text-base font-semibold">Set up your agent</h3>
         <p className="mt-1 text-sm text-[var(--color-fg-muted)]">
           Documents are published by your AI agent. Walk through the three-step setup so
-          it knows how to use slashdocs.
+          it knows how to use {productName()}.
         </p>
         <div className="mt-4">
           <Button asChild>

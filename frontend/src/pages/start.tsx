@@ -1,3 +1,4 @@
+import { productName } from "@/lib/brand";
 import { useTitle } from "@/lib/use-title";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -69,16 +70,16 @@ export function StartPage() {
           className="enter mt-2 text-[32px] font-normal leading-tight tracking-[-0.02em] md:text-[40px]"
           style={beat(1)}
         >
-          Get your agent publishing to slashdocs
+          Get your agent publishing to {productName()}
         </h1>
         <p
           className="enter mx-auto mt-3 max-w-xl text-sm text-[var(--color-fg-muted)]"
           style={beat(2)}
         >
-          slashdocs is meant to be driven by your AI agent — Claude Code, Codex, Cursor,
-          Pi, OpenCode, Aider, or anything else. These steps wire it up. People then
-          comment on what it publishes, and editors fix the words in place: they press
-          E, or pick Edit in the document bar, and type.
+          {productName()} is meant to be driven by your AI agent — Claude Code, Codex,
+          Cursor, Pi, OpenCode, Aider, or anything else. These steps wire it up. People
+          then comment on what it publishes, and editors fix the words in place: they
+          press E, or pick Edit in the document bar, and type.
         </p>
       </header>
 
@@ -90,7 +91,8 @@ export function StartPage() {
           <div className="flex-1">
             <div className="font-heading font-medium">You're all set.</div>
             <div className="text-sm text-[var(--color-fg-muted)]">
-              Ask your agent to publish something to slashdocs. It'll show up here.
+              Ask your agent to publish something to {productName()}. It'll show up
+              here.
             </div>
           </div>
           <Button asChild size="sm">
@@ -130,7 +132,7 @@ export function StartPage() {
           {state.path === "mcp" ? (
             <Step
               n={1}
-              title="Add slashdocs to your agent app"
+              title={`Add ${productName()} to your agent app`}
               stepKey="agent_configured"
               {...step}
             >
@@ -147,13 +149,13 @@ export function StartPage() {
                 <p className="mb-3 text-sm text-[var(--color-fg-muted)]">
                   One-time, on the machine where your agent runs. This installs the
                   slashdocs CLI plus the bundled agent skill, so your agent knows when
-                  to publish docs to slashdocs.
+                  to publish docs to {productName()}.
                 </p>
                 <CodeBlock>{`curl -fsSL ${publicURL()}/install.sh | sh`}</CodeBlock>
                 <p className="mt-3 text-xs text-[var(--color-fg-muted)]">
-                  Works on macOS and Linux. The skill is fetched from this slashdocs
-                  server and installed into the standard agent skills directory and
-                  Claude's skills directory — no GitHub auth or npx step required.
+                  Works on macOS and Linux. The skill is fetched from this server and
+                  installed into the standard agent skills directory and Claude's skills
+                  directory — no GitHub auth or npx step required.
                 </p>
               </Step>
 
@@ -307,7 +309,7 @@ function TryItOut({ path }: { path: SetupPath }) {
     <div>
       <p className="mb-3 text-sm text-[var(--color-fg-muted)]">
         Copy this prompt into your agent. It writes an illustrated explainer and
-        publishes it to slashdocs.
+        publishes it to {productName()}.
       </p>
       <CodeBlock wrap>{TRY_IT_PROMPT + PUBLISH[path]}</CodeBlock>
     </div>
