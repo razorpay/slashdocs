@@ -4762,8 +4762,9 @@ const docTemplate = `{
             "in": "header"
         },
         "cookieAuth": {
+            "description": "The browser session. A local plain-HTTP setup names it slashdocs_session.",
             "type": "apiKey",
-            "name": "slashdocs_session",
+            "name": "__Host-slashdocs_session",
             "in": "cookie"
         }
     }

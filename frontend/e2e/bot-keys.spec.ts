@@ -250,16 +250,23 @@ test("a sign-out in one tab closes the key that another tab shows", async ({
   const key = await makeKey(page, "Solo key");
   await expect(key.getByText(TOKEN, { exact: true })).toBeVisible();
 
-  // The other tab signs out. The server session stays for the other tests.
+  // The other tab signs out. The server session stays for the other tests,
+  // so this tab gets the answer of a session that ended.
   const other = await context.newPage();
   await other.route("**/v1/auth/logout", (route) => route.fulfill({ status: 204 }));
   await other.goto("/app/settings/profile");
+  await page.route("**/v1/me", (route) =>
+    route.fulfill({ status: 401, json: { error: { message: "Sign in" } } }),
+  );
   await other.getByRole("button", { name: "Sign out" }).click();
 
-  // This tab ends its session too: the key goes, and so does the page.
+  // This tab ends its session too: the key goes, and the sign-in page
+  // returns the reader to this page.
   await expect(key).toBeHidden();
   await expect(page.getByText(TOKEN, { exact: true })).toHaveCount(0);
-  await expect(page).not.toHaveURL(/service-accounts/);
+  await expect(page).toHaveURL(
+    `/login?next=${encodeURIComponent("/app/settings/service-accounts")}`,
+  );
 });
 
 test("a key dialog taller than a short screen scrolls inside it", async ({ page }) => {

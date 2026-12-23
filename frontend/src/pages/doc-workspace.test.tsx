@@ -542,3 +542,18 @@ it("asks the server for nothing when Edit mode ends, and when the page goes", as
   expect(asked).not.toHaveLength(0);
   expect(asked.filter((url) => /checkpoint|ops/.test(url))).toEqual([]);
 });
+
+it("keeps the selected comments filter across closing and reopening the panel", async () => {
+  renderWorkspace("/app/d/doc-1", { principal: reader });
+  await userEvent.click(screen.getByRole("button", { name: "Comments" }));
+  const resolved = await screen.findByRole("button", { name: "resolved" });
+  await userEvent.click(resolved);
+  expect(resolved).toHaveAttribute("aria-pressed", "true");
+
+  await userEvent.click(screen.getByRole("button", { name: "Close comments" }));
+  await userEvent.click(screen.getByRole("button", { name: "Comments" }));
+  expect(await screen.findByRole("button", { name: "resolved" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

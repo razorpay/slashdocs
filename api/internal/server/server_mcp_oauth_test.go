@@ -62,12 +62,12 @@ func newMCPOAuthTestEnvConfig(t *testing.T, mutate func(*server.Config)) *mcpOAu
 	}
 	h := server.New(cfg,
 		server.WithRepository(store),
-		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: oauthTestSigningMaterial}),
+		server.WithAuthenticator(auth.DBAuthenticator{Resolver: store, SessionSecret: oauthTestSigningMaterial, SecureCookies: true}),
 		server.WithStateStore(stateStore),
 	).Handler()
 	session := (auth.SessionCodec{Secret: []byte(oauthTestSigningMaterial)}).Sign(fixtureUser.ID)
 	//nolint:gosec // G124: this test-only cookie is injected directly into httptest requests; no network transport is used.
-	cookie := (&http.Cookie{Name: "slashdocs_session", Value: session}).String()
+	cookie := (&http.Cookie{Name: auth.SessionCookieName(true), Value: session}).String()
 	return &mcpOAuthTestEnv{
 		h:          h,
 		store:      store,
@@ -161,6 +161,8 @@ func TestMCPDynamicClientRegistrationValidatesRedirectURIs(t *testing.T) {
 		{"opaque private scheme", []string{"cursor:opaque-form"}},
 		{"private scheme with fragment", []string{"cursor://client/callback#fragment"}},
 		{"non-loopback IP", []string{"http://192.0.2.1/callback"}},
+		{"host without an ASCII form", []string{"https://a\u200db.example/callback"}},
+		{"host that browsers read as an IP", []string{"https://127.1/callback"}},
 		{"overlong URI", []string{paddedMCPRedirectURI(mcpTestMaxRedirectURIBytes + 1)}},
 		{"too many", []string{
 			"https://client.example/0", "https://client.example/1", "https://client.example/2",
@@ -266,7 +268,7 @@ func TestMCPAuthorizeRequiresBrowserSessionAndExplicitConsent(t *testing.T) {
 
 	consent := do(t, e.h, http.MethodGet, path, "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
 	assertStatus(t, consent, http.StatusOK)
-	for _, want := range []string{"Connect Review agent?", "Access goes to <strong>client.example</strong>", "The client name is self-reported and is not verified.", fixtureUser.Name, `name="decision" value="deny"`, `name="decision" value="approve"`} {
+	for _, want := range []string{"Connect Review agent?", "Access goes to <strong>client.example</strong>", "Connect only if you started this connection and you know this address.", fixtureUser.Name, `name="decision" value="deny"`, `name="decision" value="approve"`} {
 		if !strings.Contains(consent.Body.String(), want) {
 			t.Errorf("consent page missing %q: %s", want, consent.Body.String())
 		}
@@ -311,6 +313,20 @@ func TestMCPAuthorizeRequiresBrowserSessionAndExplicitConsent(t *testing.T) {
 	}
 }
 
+// A look-alike Unicode host must show on the consent page as the ASCII
+// (punycode) domain that the browser sends the code to.
+func TestMCPConsentShowsLookAlikeHostInASCII(t *testing.T) {
+	e := newMCPOAuthTestEnv(t)
+	redirectURI := "https://аpple.com/callback"
+	clientID := registeredMCPClientID(t, e, "Apple", []string{redirectURI})
+	values := mcpAuthorizeValues(e, clientID, redirectURI, mcpTestVerifier, "look-alike")
+	consent := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
+	assertStatus(t, consent, http.StatusOK)
+	if !strings.Contains(consent.Body.String(), "Access goes to <strong>xn--pple-43d.com</strong>") {
+		t.Fatalf("consent did not show the look-alike host in ASCII: %s", consent.Body.String())
+	}
+}
+
 // Native clients such as Cursor register private-use scheme callbacks
 // (RFC 8252 §7.1); the whole flow must work end to end for them.
 func TestMCPOAuthFlowCompletesWithPrivateUseSchemeRedirect(t *testing.T) {
@@ -321,7 +337,7 @@ func TestMCPOAuthFlowCompletesWithPrivateUseSchemeRedirect(t *testing.T) {
 	values := mcpAuthorizeValues(e, clientID, redirectURI, mcpTestVerifier, "cursor-state")
 	consent := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
 	assertStatus(t, consent, http.StatusOK)
-	if !strings.Contains(consent.Body.String(), "Access goes to <strong>cursor://anysphere.cursor-retrieval</strong>") {
+	if !strings.Contains(consent.Body.String(), "Access goes to <strong>cursor://</strong>") {
 		t.Fatal("consent did not show the private-use redirect target")
 	}
 
@@ -365,6 +381,45 @@ func TestMCPOAuthFlowAcceptsDifferentLoopbackPortThanRegistered(t *testing.T) {
 	if got := jsonField(t, exchanged.Body.Bytes(), "access_token"); !strings.HasPrefix(got, auth.MCPAccessTokenPrefix) {
 		t.Fatalf("access_token = %q, want %q prefix", got, auth.MCPAccessTokenPrefix)
 	}
+}
+
+// A redirect URI on this server's own app or render origin is refused at
+// registration, whatever its case or default port. The render origin serves
+// uploaded HTML, and no MCP client lives on the app origin.
+func TestMCPDynamicClientRegistrationRejectsOwnOrigins(t *testing.T) {
+	e := newMCPOAuthTestEnvConfig(t, func(cfg *server.Config) { cfg.RenderOrigin = "https://render.example" })
+
+	for _, redirectURI := range []string{
+		"https://render.example/v/doc/callback",
+		"https://RENDER.example/callback",
+		"https://render.example:443/callback",
+		"https://render.example./callback",
+		"https://app.example/callback",
+		"https://APP.example:443/callback",
+	} {
+		t.Run("rejects "+redirectURI, func(t *testing.T) {
+			assertOAuthError(t, registerMCPClient(t, e, "Own origin", []string{mcpTestRedirectURI, redirectURI}), http.StatusBadRequest, "invalid_client_metadata")
+		})
+	}
+	for _, redirectURI := range []string{
+		"https://docs.render.example/callback",
+		"https://render.example:8443/callback",
+		"https://app.example.client.example/callback",
+	} {
+		t.Run("allows "+redirectURI, func(t *testing.T) {
+			assertStatus(t, registerMCPClient(t, e, "Other origin", []string{redirectURI}), http.StatusCreated)
+		})
+	}
+}
+
+// The loopback port exemption must not reach a loopback render origin that the
+// registration did not name.
+func TestMCPAuthorizeRejectsLoopbackRenderOrigin(t *testing.T) {
+	e := newMCPOAuthTestEnvConfig(t, func(cfg *server.Config) { cfg.RenderOrigin = "http://127.0.0.1:8080" })
+	clientID := registeredMCPClientID(t, e, "native", []string{"http://127.0.0.1:3210/callback"})
+	values := mcpAuthorizeValues(e, clientID, "http://127.0.0.1:8080/callback", mcpTestVerifier, "s")
+	rr := do(t, e.h, http.MethodGet, "/oauth/authorize?"+values.Encode(), "", map[string]string{"Accept": "text/html", "Cookie": e.cookie})
+	assertStatus(t, rr, http.StatusBadRequest)
 }
 
 // A non-loopback redirect must still match the registration exactly; the

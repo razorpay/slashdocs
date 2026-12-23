@@ -552,17 +552,26 @@ export const api = {
   // allowSecrets keeps the secrets, such as API keys, that the server finds
   // in the file. Without it, the server refuses such a file with
   // secrets_detected.
-  createDocument: (title: string, file: File, allowSecrets = false) => {
+  // Without a folder, the document is at the root.
+  createDocument: (
+    title: string,
+    file: File,
+    allowSecrets = false,
+    folderId?: string,
+  ) => {
     const fd = new FormData();
     fd.set("title", title);
     fd.set("file", file);
     if (allowSecrets) fd.set("allow_secrets", "true");
+    if (folderId) fd.set("folder_id", folderId);
     return request<{
       id: string;
       current_version_id: string;
       // Present when the server applied its configured default sharing
       // grant to the new document.
       default_grant?: { grant_id: string; role: string };
+      // Present when the folder shares the document with more people.
+      permission_warning?: { message: string };
       security_notice?: SecurityNotice;
     }>("/v1/documents", {
       method: "POST",

@@ -59,6 +59,10 @@ import {
 } from "@/components/browse/dialogs";
 import { MoveDialog } from "@/components/browse/move-dialog";
 import { useMoveResource } from "@/components/browse/use-resource-actions";
+import {
+  UploadBackupDialog,
+  UploadBackupMenuItem,
+} from "@/components/browse/upload-backup";
 import { sortEntries } from "@/components/browse/sort-entries";
 import { useBridgeHost } from "./use-bridge-host";
 import { useDocumentEvents } from "./use-document-stream";
@@ -120,6 +124,7 @@ function FolderView({ id }: { id: string }) {
   );
 
   const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -299,6 +304,7 @@ function FolderView({ id }: { id: string }) {
                 <DropdownItem onSelect={() => setNewFolderOpen(true)}>
                   <Plus className="h-4 w-4" /> New subfolder
                 </DropdownItem>
+                <UploadBackupMenuItem onSelect={() => setUploadOpen(true)} />
                 <DropdownItem onSelect={() => setMoveOpen(true)}>
                   <FolderInput className="h-4 w-4" /> Move folder
                 </DropdownItem>
@@ -387,6 +393,11 @@ function FolderView({ id }: { id: string }) {
           open={newFolderOpen}
           onOpenChange={setNewFolderOpen}
           parentFolderId={id}
+        />
+        <UploadBackupDialog
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          folderId={id}
         />
 
         <RenameFolderDialog

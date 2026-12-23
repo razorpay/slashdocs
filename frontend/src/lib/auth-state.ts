@@ -2,9 +2,12 @@ import { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
+
+type Me = Awaited<ReturnType<typeof api.me>>;
 import { clearCommentDrafts } from "./comment-drafts";
 import { clearFieldDrafts } from "./field-drafts";
 import { useMe } from "./hooks";
+import { queryKeys } from "./queryKeys";
 import { clearOneTimeKeys, setKeyAccount } from "./one-time-keys";
 import { clearTextDrafts, keepTextDraftsOf } from "./text-drafts";
 
@@ -35,20 +38,25 @@ const accounts =
     ? undefined
     : new BroadcastChannel("slashdocs.account");
 
-// useEndSession forgets everything of the session in this tab: unsent
-// comments, keys that show once, and the cache. They must not outlive the
-// session on a shared browser. Then the tab goes to the start. Text that did
+// forgetDrafts forgets the unsent comments and fields, and the keys that show
+// once. They must not outlive the session on a shared browser. Text that did
 // not save stays in storage for its principal only (see keepTextDraftsOf),
 // so that it goes after the next sign-in of that principal.
+function forgetDrafts() {
+  clearCommentDrafts();
+  clearFieldDrafts();
+  clearOneTimeKeys();
+}
+
+// useEndSession forgets everything of the session in this tab: its drafts
+// and the cache. Then the tab goes to the path `to`.
 function useEndSession() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  return () => {
-    clearCommentDrafts();
-    clearFieldDrafts();
-    clearOneTimeKeys();
+  return (to: string) => {
+    forgetDrafts();
     qc.clear();
-    nav("/", { replace: true });
+    nav(to, { replace: true });
   };
 }
 
@@ -61,7 +69,7 @@ export function useSignOut() {
     onSuccess: () => {
       accounts?.postMessage(null);
       clearTextDrafts();
-      endSession();
+      endSession("/");
     },
   });
 }
@@ -70,10 +78,12 @@ export function useSignOut() {
 // the others its account, and removes the text that other accounts did not
 // save. When another tab tells of a sign-out or another account, this tab
 // ends its session, so that no key, draft or page of the account before
-// shows to the next one.
+// shows to the next one. Then the tab asks for sign-in, and after it comes
+// back to its page.
 export function useAccountSync() {
   const me = useMe();
   const endSession = useEndSession();
+  const signInPath = useSignInPath();
   const account = me.unauth ? null : me.data?.principal.id;
   useEffect(() => {
     if (account === undefined) return;
@@ -83,10 +93,35 @@ export function useAccountSync() {
   }, [account]);
   useEffect(() => {
     if (account === undefined || !accounts) return;
-    const onMessage = ({ data }: MessageEvent) => data !== account && endSession();
+    const onMessage = ({ data }: MessageEvent) =>
+      data !== account && endSession(signInPath);
     accounts.addEventListener("message", onMessage);
     return () => accounts.removeEventListener("message", onMessage);
   });
+}
+
+// useSignInFromOtherTab asks for the reader again when another tab signs in,
+// so that a tab at sign-in goes back to its page. A tab whose session ended
+// still holds the cache and the drafts of its account. When another account
+// signs in, the tab forgets them and loads again, as a sign-in in this tab
+// does.
+export function useSignInFromOtherTab() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!accounts) return;
+    const onMessage = ({ data }: MessageEvent) => {
+      if (!data) return;
+      const shown = qc.getQueryData<Me>(queryKeys.me())?.principal.id;
+      if (!shown || shown === data) {
+        void qc.invalidateQueries({ queryKey: queryKeys.me() });
+      } else {
+        forgetDrafts();
+        location.reload();
+      }
+    };
+    accounts.addEventListener("message", onMessage);
+    return () => accounts.removeEventListener("message", onMessage);
+  }, [qc]);
 }
 
 // Ends the session of a user who signed out with the legacy flag, so the

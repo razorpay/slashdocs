@@ -35,12 +35,15 @@ export function UploadBackupMenuItem({ onSelect }: { onSelect: () => void }) {
   );
 }
 
+// Without a folder, the upload goes to the root.
 export function UploadBackupDialog({
   open,
   onOpenChange,
+  folderId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  folderId?: string;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -51,21 +54,27 @@ export function UploadBackupDialog({
             Agents normally publish via the CLI. Use this only as a manual fallback.
           </DialogDescription>
         </DialogHeader>
-        <UploadBackupForm onClose={() => onOpenChange(false)} />
+        <UploadBackupForm folderId={folderId} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-// The form mounts each time the dialog opens. The typed title is a draft
-// (`upload-title`) that Esc, a click outside, a failure and a reload keep,
-// and Cancel discards. A file cannot outlive the page, so a title that came
-// back asks for its file again. An upload that ends after Cancel names its
-// document in a toast, but does not open it.
-function UploadBackupForm({ onClose }: { onClose: () => void }) {
+// The form mounts each time the dialog opens. The typed title is a draft of
+// the folder (`upload-title:<folderId>`) that Esc, a click outside, a failure
+// and a reload keep, and Cancel discards. A file cannot outlive the page, so
+// a title that came back asks for its file again. An upload that ends after
+// Cancel names its document in a toast, but does not open it.
+function UploadBackupForm({
+  folderId,
+  onClose,
+}: {
+  folderId?: string;
+  onClose: () => void;
+}) {
   const q = useQueryClient();
   const nav = useNavigate();
-  const typed = useEditDraft("upload-title", "");
+  const typed = useEditDraft(`upload-title:${folderId ?? ""}`, "");
   const [file, setFile] = useState<File | null>(null);
   // The title that a file gives itself, once it is read. It shows as the
   // placeholder, so that it never takes the place of typed words, and it
@@ -76,11 +85,12 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
   const [secrets, setSecrets] = useState<string>();
   const m = useMutation({
     mutationFn: (sent: { title: string; file: File; allowSecrets: boolean }) =>
-      api.createDocument(sent.title, sent.file, sent.allowSecrets),
+      api.createDocument(sent.title, sent.file, sent.allowSecrets, folderId),
     onMutate: () => setSecrets(undefined),
     onSuccess: (r, { title }) => {
       typed.sent(title);
       q.invalidateQueries({ queryKey: queryKeys.documents() });
+      q.invalidateQueries({ queryKey: queryKeys.folders(folderId) });
       if (r.security_notice) {
         toast.warning(r.security_notice.message, {
           duration: Infinity,
@@ -97,6 +107,10 @@ function UploadBackupForm({ onClose }: { onClose: () => void }) {
           `Uploaded “${title}” — shared by default: everyone on this server can ${verb} this document. Manage access from the document's share menu.`,
           { duration: 8000 },
         );
+      } else if (r.permission_warning) {
+        toast.info(`Uploaded “${title}”. ${r.permission_warning.message}`, {
+          duration: 8000,
+        });
       } else {
         toast.success(`Uploaded “${title}”.`);
       }

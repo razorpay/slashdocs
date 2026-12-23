@@ -46,7 +46,7 @@ import {
 } from "./doc-context";
 import { RenderFrame } from "./doc-render-frame";
 import { newLoads } from "./live-load";
-import { CommentsList } from "./doc-comments";
+import { CommentsList, type ListFilter } from "./doc-comments";
 import { CommentMap } from "./comment-map";
 import { Keycast } from "./doc-keycast";
 import { ShortcutsDialog } from "./doc-shortcuts";
@@ -250,6 +250,10 @@ export function DocWorkspace({
   }, []);
   const isMobile = useIsMobile();
   const [listOpen, setListOpen] = useState(false);
+  const [listFilter, setListFilter] = useState<ListFilter>("all");
+  useEffect(() => {
+    setListFilter("all");
+  }, [docId]);
   // The comments list covers the document's right margin, and the document
   // glides left from under it when it can. When its margins are too narrow
   // for that, it is crowded: the list takes room beside it.
@@ -495,7 +499,7 @@ export function DocWorkspace({
     ],
   );
   // ? shows every shortcut, as in GitHub and Gmail, and E starts Edit mode.
-  // The bridge forwards them from the document.
+  // The bridge forwards ? from the document, but not E (see FORWARDED_KEYS).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "?" && !isChordBlocked(event.target)) setShortcutsOpen(true);
@@ -772,6 +776,8 @@ export function DocWorkspace({
                   {isMobile && <SheetHandle />}
                   <CommentsList
                     showsLatest={showsLatest}
+                    filter={listFilter}
+                    onFilterChange={setListFilter}
                     onPick={pickComment}
                     onPlacePin={placePin}
                     retry={comments}

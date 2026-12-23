@@ -13,8 +13,8 @@ import {
   uniqueName,
 } from "./fixtures";
 
-// Each document opens in Comment mode. An editor starts Edit mode with E or
-// Edit in the bar, and leaves it with C, Done or one Esc, once their edits
+// Each document opens in Comment mode. An editor starts Edit mode with E in
+// the app or Edit in the bar, and leaves it with C, Done or one Esc, once their edits
 // are saved. The edits of one sitting in Edit mode are one History entry.
 
 // A script that changes the page all the time, as a live chart does.
@@ -58,7 +58,7 @@ const commentingText = (page: Page) =>
     "true",
   );
 
-test("a document opens in Comment mode, and E and C switch modes from the document", async ({
+test("a document opens in Comment mode, C switches modes from the document, and E starts Edit mode from the app", async ({
   page,
   slashdocs,
 }) => {
@@ -75,7 +75,12 @@ test("a document opens in Comment mode, and E and C switch modes from the docume
   await expect(bridge(page).locator(".sd-place-hint")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // E starts Edit mode, and a click puts the caret at its point.
+  // E in the document starts nothing: the document runs its own scripts.
+  await page.keyboard.press("e");
+  await commentingText(page);
+
+  // E in the app starts Edit mode, and a click puts the caret at its point.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("e");
   await editingText(page);
   await expect(done(page)).toBeVisible();
@@ -92,7 +97,7 @@ test("a document opens in Comment mode, and E and C switch modes from the docume
   await expect(bridge(page).locator(".sd-place-hint")).toBeHidden();
 });
 
-test("E with text selected puts the caret there, and one Esc in the text leaves Edit mode", async ({
+test("Edit with text selected puts the caret there, and one Esc in the text leaves Edit mode", async ({
   page,
   slashdocs,
 }) => {
@@ -106,7 +111,7 @@ test("E with text selected puts the caret there, and one Esc in the text leaves 
     const at = text.data.indexOf("twice");
     p.ownerDocument.getSelection()!.setBaseAndExtent(text, at, text, at + 5);
   });
-  await page.keyboard.press("e");
+  await edit(page).click();
   await editingText(page);
   await page.keyboard.type("three times");
   await expect(intro).toHaveText("Clients retry three times before giving up.");
@@ -121,6 +126,24 @@ test("E with text selected puts the caret there, and one Esc in the text leaves 
   );
   await page.keyboard.press("c");
   await expect(page.getByRole("dialog", { name: "Comments" })).toBeHidden();
+});
+
+test("a script of the document cannot start Edit mode", async ({ page, slashdocs }) => {
+  const title = uniqueName("Script keys");
+  // The script sends its keys as the bridge, from the window of the bridge.
+  const html = documentHTML(title).replace(
+    "</body>",
+    `<script>setInterval(() => parent.eval(
+      'for (const key of ["e", "?"]) parent.postMessage({ type: "slashdocs:keydown", key }, "*")'
+    ), 200);</script></body>`,
+  );
+  const document = await slashdocs.createDocument(title, html);
+  await page.goto(`/app/d/${document.id}`);
+
+  // The app takes the keys of the script: ? shows the shortcuts. E, which
+  // came first, starts nothing.
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await commentingText(page);
 });
 
 test("Esc in Edit mode leaves it, and keeps following a viewer", async ({
@@ -179,7 +202,7 @@ test("Done right after the last key saves the edit before Comment mode", async (
   expect(await latestSource(page, document.id)).toContain("The notes say why. Now.");
 });
 
-test("Undo and Redo work in Comment mode too, from the bar and from the document", async ({
+test("Undo does nothing to the text in Comment mode, from the bar or from the document", async ({
   page,
   slashdocs,
 }) => {
@@ -192,18 +215,16 @@ test("Undo and Redo work in Comment mode too, from the bar and from the document
   await page.keyboard.type(" Now.");
   await done(page).click();
   await commentingText(page);
+  await expect.poll(() => latestSource(page, document.id)).toContain("why. Now.");
 
   // The focus is on the bar after Done.
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(tail).toHaveText("The notes say why.");
-  await expect.poll(() => latestSource(page, document.id)).not.toContain("why. Now.");
-  await commentingText(page);
-
   // And in the document, with no caret in it.
   await renderedDocument(page).locator("h1").click();
-  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.press("ControlOrMeta+z");
+
   await expect(tail).toHaveText("The notes say why. Now.");
-  await expect.poll(() => latestSource(page, document.id)).toContain("why. Now.");
+  expect(await latestSource(page, document.id)).toContain("why. Now.");
   await commentingText(page);
 });
 

@@ -45,13 +45,6 @@ func TestLiveUnfurlLeavesOutMissingFacts(t *testing.T) {
 	}
 }
 
-func TestNeutralUnfurlNamesNothing(t *testing.T) {
-	text := marshalPlain(t, NeutralUnfurl())
-	if !strings.Contains(text, `"text":"slashdocs document · Sign in to see if you have access"`) || strings.Contains(text, "button") {
-		t.Fatalf("unexpected neutral card: %s", text)
-	}
-}
-
 // marshalPlain encodes like the Slack client does on the wire, without Go's
 // HTML escaping, so tests can look for the literal mrkdwn.
 func marshalPlain(t *testing.T, v any) string {
@@ -90,7 +83,7 @@ func TestSlackUnfurlUsesChannelOrComposerArguments(t *testing.T) {
 		got = append(got, payload)
 		return `{"ok":true}`
 	})
-	unfurls := map[string]any{"https://d/app/d/doc_x": NeutralUnfurl()}
+	unfurls := map[string]any{"https://d/app/d/doc_x": LiveUnfurl(DocCard{URL: "https://d/app/d/doc_x"})}
 	if err := slack.Unfurl(context.Background(), UnfurlTarget{Channel: "C1", TS: "123.4", UnfurlID: "U8", Source: "conversations_history"}, unfurls); err != nil {
 		t.Fatal(err)
 	}

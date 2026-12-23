@@ -63,6 +63,7 @@
 //   unsent      The operation on its way: no follow runs, and storage
 //               keeps it with its id (opId).
 //   refusal     The text on screen cannot save (unsaved).
+//   typed       The reader typed in Edit mode in this load (writes).
 //   dirty       The frame changed after the last take for a send (pending).
 //   failing     The last send failed for a reason that can pass.
 //   wanted      A newer state can go into the frame.
@@ -193,6 +194,8 @@ export type Load = {
   // so, outside Edit mode. It takes patches, sends nothing, and loads again
   // before the reader types in it.
   unwritable: boolean;
+  // The reader typed in this load of the frame, in Edit mode.
+  typed: boolean;
   // The frame changed after the last take for a send.
   dirty: boolean;
   // The operation that is on its way, or that failed and goes again.
@@ -252,6 +255,7 @@ export const newLoad = (version = "", seq?: number): Load => {
     sync: "sure",
     update: "none",
     unwritable: false,
+    typed: false,
     dirty: false,
     failing: false,
     wanted: false,
