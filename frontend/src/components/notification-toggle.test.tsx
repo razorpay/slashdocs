@@ -131,3 +131,47 @@ it("saves the last choice when an earlier write ends after a later click", async
   expect(saved).toBe(false);
   expect(toggle).toHaveAttribute("aria-checked", "false");
 });
+
+it("flips the document bell immediately and confirms when saved", async () => {
+  let saved = true;
+  let finishPut: () => void = () => {};
+  const spy = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        await new Promise<void>((r) => (finishPut = r));
+        saved = JSON.parse(String(init.body)).enabled;
+        spy(saved);
+      }
+      return new Response(
+        JSON.stringify({ enabled: saved, effective_enabled: saved }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <NotificationToggle documentId="doc_1" />
+    </QueryClientProvider>,
+  );
+  const getToggle = () =>
+    screen.getByRole("switch", {
+      name: "Notifications for this document",
+    });
+  await waitFor(() => expect(getToggle()).toBeChecked());
+  const beforeSvg = getToggle().innerHTML;
+  await userEvent.click(getToggle());
+  // Both checked state and bell icon update immediately before the PUT finishes.
+  expect(getToggle()).not.toBeChecked();
+  expect(getToggle().innerHTML).not.toBe(beforeSvg);
+  finishPut();
+  await waitFor(() => expect(spy).toHaveBeenCalledWith(false));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(getToggle()).not.toBeChecked();
+});

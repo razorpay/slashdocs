@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,13 +42,31 @@ func TestAuthFailureIsNotARefusal(t *testing.T) {
 }
 
 func TestLogoutDeletesSessionCookie(t *testing.T) {
-	rr := do(t, newTestEnv(t).h, http.MethodPost, "/v1/auth/logout", "", map[string]string{
-		"Cookie": "slashdocs_session=test-session",
-	})
-	assertStatus(t, rr, http.StatusNoContent)
-	cookies := rr.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "slashdocs_session" || cookies[0].Value != "" || cookies[0].MaxAge >= 0 || cookies[0].Path != "/" || !cookies[0].HttpOnly {
-		t.Fatalf("logout did not delete the session cookie: %+v", cookies)
+	for _, tc := range []struct {
+		name, appOrigin string
+		wantDeleted     []string
+	}{
+		{"HTTPS deployment", "https://app.example", []string{"__Host-slashdocs_session", "slashdocs_session"}},
+		{"local HTTP development", "", []string{"slashdocs_session"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newConfiguredTestEnv(t, server.Config{Environment: "test", AppOrigin: tc.appOrigin})
+			rr := do(t, e.h, http.MethodPost, "/v1/auth/logout", "", map[string]string{
+				"Cookie": "__Host-slashdocs_session=test-session; slashdocs_session=test-session",
+				"Origin": tc.appOrigin,
+			})
+			assertStatus(t, rr, http.StatusNoContent)
+			var deleted []string
+			for _, cookie := range rr.Result().Cookies() {
+				if cookie.Value != "" || cookie.MaxAge >= 0 || cookie.Path != "/" || !cookie.HttpOnly {
+					t.Fatalf("logout did not delete the session cookie: %+v", cookie)
+				}
+				deleted = append(deleted, cookie.Name)
+			}
+			if !slices.Equal(deleted, tc.wantDeleted) {
+				t.Fatalf("logout deleted %q, want %q", deleted, tc.wantDeleted)
+			}
+		})
 	}
 }
 
@@ -97,7 +116,7 @@ func TestCookieAuthRejectsRenderOriginUnsafeRequest(t *testing.T) {
 	  "role": "viewer"
 	}`, map[string]string{
 		"Content-Type":     "application/json",
-		"Cookie":           "slashdocs_session=test-session",
+		"Cookie":           "__Host-slashdocs_session=test-session",
 		"Origin":           "https://slashdocs-render.example.com",
 		"X-Test-Principal": principalHeader(fixtureOwner),
 	})
@@ -115,7 +134,7 @@ func TestCookieAuthAllowsAppOriginUnsafeRequest(t *testing.T) {
 	  "role": "viewer"
 	}`, map[string]string{
 		"Content-Type":     "application/json",
-		"Cookie":           "slashdocs_session=test-session",
+		"Cookie":           "__Host-slashdocs_session=test-session",
 		"Origin":           "https://slashdocs.example.com",
 		"X-Test-Principal": principalHeader(fixtureOwner),
 	})
@@ -130,7 +149,7 @@ func TestCookieAuthAllowsAppRefererUnsafeRequest(t *testing.T) {
 	  "role": "viewer"
 	}`, map[string]string{
 		"Content-Type":     "application/json",
-		"Cookie":           "slashdocs_session=test-session",
+		"Cookie":           "__Host-slashdocs_session=test-session",
 		"Referer":          "https://slashdocs.example.com/app/d/" + e.doc.ID,
 		"X-Test-Principal": principalHeader(fixtureOwner),
 	})

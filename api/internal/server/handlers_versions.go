@@ -641,9 +641,17 @@ func (h handlers) renderVersion(c *gin.Context) {
 			token = cookie.Value
 		}
 	}
+	appOrigin := h.deps.appOrigin
+	if appOrigin == "" {
+		appOrigin = "'self'"
+	}
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("X-Content-Type-Options", "nosniff")
 	uid, ok := (auth.SessionCodec{Secret: []byte(h.deps.sessionSecret)}).VerifyAudience(token, "render")
 	if !ok || uid != renderAudiencePrefix+docID+"/"+vid {
-		c.JSON(http.StatusUnauthorized, errorResponse("unauthorized", "invalid render token", nil))
+		incRender("rendered", "invalid_token")
+		c.Header("Content-Security-Policy", render.ExpiredCSP(appOrigin))
+		c.Data(http.StatusUnauthorized, "text/html; charset=utf-8", render.Expired)
 		return
 	}
 	b, _, err := h.versionSource(c, vid)
@@ -665,13 +673,7 @@ func (h handlers) renderVersion(c *gin.Context) {
 		internalErr(c, err)
 		return
 	}
-	appOrigin := h.deps.appOrigin
-	if appOrigin == "" {
-		appOrigin = "'self'"
-	}
 	c.Header("Content-Security-Policy", render.CSP(appOrigin))
-	c.Header("Referrer-Policy", "no-referrer")
-	c.Header("X-Content-Type-Options", "nosniff")
 	observeHTML("render", len(b))
 	incRender("rendered", "success")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", render.Wrap(b, appOrigin))

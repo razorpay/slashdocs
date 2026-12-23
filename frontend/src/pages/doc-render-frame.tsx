@@ -46,10 +46,11 @@ import type {
   ScriptChange,
 } from "../../bridge/source-pieces";
 
+// E is not one: the frame also runs the scripts of the document, and only
+// the reader starts Edit mode.
 const FORWARDED_KEYS = new Set<string>([
   "Escape",
   "?",
-  "e",
   ...CHORD_KEYS.map((item) => item.key),
   // The keys that go from thread to thread.
   "n",
@@ -132,23 +133,34 @@ export function RenderFrame({
   // of the document does not load it again: the frame follows the document
   // in place. Each load asks for a new token, because a token renders one
   // seq, and so does each frame: a frame that mounts again, as full screen
-  // does, loads again. A token is never asked for again by itself, because
-  // its URL would load the frame under the text of the reader. The frame on
-  // screen stays until the token of the next load of the same document
-  // comes.
+  // does, loads again. A token is asked for again only when the frame did
+  // not open: after Retry, or when the frame loaded with a token that
+  // expired (see useBridgeHost). Else its URL would load the frame under the
+  // text of the reader. The frame on screen stays until the token of the
+  // next load of the same document comes. Each load has its own URL, because
+  // the same URL does not load the frame again: frameLoad and renewals only
+  // go up.
   const showing = live ? "live" : version;
   const [frame] = useState(randomId);
+  const renewals = useRef(0);
   const token = useQuery({
     queryKey: queryKeys.render(docId, showing, frameLoad, frame),
     queryFn: async () => {
       const { url, seq } = await api.renderToken(docId, version);
-      return { url: reloadURL(url, frameLoad), seq, version };
+      return { url: reloadURL(url, frameLoad + renewals.current), seq, version };
     },
     staleTime: Infinity,
     enabled: !!version,
     placeholderData: keepPreviousData,
   });
   const loaded = { version: "", ...token.data };
+  // The scroll and the selection of the frame at its last report. A load of
+  // the frame keeps the scroll: the reader stays where they are in the
+  // document. A load for the text also keeps the caret at its characters.
+  const frameTop = useRef(0);
+  const restoreTop = useRef<number | undefined>(undefined);
+  const frameCaret = useRef<Caret | null>(null);
+  const restoreCaret = useRef<Caret | null>(null);
   const {
     ref,
     frameSrc,
@@ -159,7 +171,14 @@ export function RenderFrame({
     retry,
     postToFrame,
     deliverKV,
-  } = useBridgeHost(docId, token.data?.url, { signIn, refresh: token.refetch });
+  } = useBridgeHost(docId, token.data?.url, {
+    signIn,
+    refresh: token.refetch,
+    onRenew: () => {
+      renewals.current++;
+      restoreTop.current = frameTop.current;
+    },
+  });
   // The bar says that the reader can edit only once the frame shows the text.
   // A frame that loads again what it shows, as after a patch that failed,
   // keeps the bar as it was, unless that load fails.
@@ -316,13 +335,6 @@ export function RenderFrame({
       ask({ type: "slashdocs:probe", html, locator, strings }, 10_000),
     [ask],
   );
-  // The scroll and the selection of the frame at its last report, which a
-  // load that the hook asks for keeps: the reader stays where they are in
-  // the document, and their caret stays at its characters.
-  const frameTop = useRef(0);
-  const restoreTop = useRef<number | undefined>(undefined);
-  const frameCaret = useRef<Caret | null>(null);
-  const restoreCaret = useRef<Caret | null>(null);
   const {
     changed: textChanged,
     scrolled: textScrolled,
@@ -391,10 +403,11 @@ export function RenderFrame({
     postToFrame({ type: "slashdocs:show-changes" });
   }, [ready, postToFrame, ref]);
 
-  // Undo and Redo of the reader's edits work in both modes, also with the
-  // focus on the bar, as on Done after Edit mode. A field keeps its own.
+  // Undo and Redo of the reader's edits work in Edit mode, also with the
+  // focus on the bar. The frame also runs the scripts of the document, so
+  // the page takes no text from it outside Edit mode. A field keeps its own.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !editing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       const undo = key === "z" && !event.shiftKey;
@@ -406,7 +419,7 @@ export function RenderFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ready, postToFrame]);
+  }, [ready, editing, postToFrame]);
 
   // Vim scrolling works whether focus is inside the rendered document or on
   // the surrounding viewer chrome. The bridge handles the actual scroll so
@@ -586,6 +599,7 @@ export function RenderFrame({
       }
       // The frame tells its view when a scroll rests.
       if (e.data?.type === "slashdocs:viewport") {
+        if (isOffset(e.data.top)) frameTop.current = e.data.top;
         reportViewport(textLinkAnchor(e.data.anchor) ?? undefined);
         textScrolled();
       }

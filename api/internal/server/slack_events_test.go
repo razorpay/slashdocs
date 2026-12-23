@@ -29,10 +29,11 @@ type unfurlCall struct {
 }
 
 // fakeUnfurler stands in for Slack: it records chat.unfurl calls and answers
-// conversations.info with a fixed verdict.
+// conversations.info with a fixed verdict or error.
 type fakeUnfurler struct {
 	calls     chan unfurlCall
 	external  bool
+	infoErr   error
 	mu        sync.Mutex
 	infoCalls int
 }
@@ -50,6 +51,9 @@ func (f *fakeUnfurler) IsExternalChannel(context.Context, string) (bool, error) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.infoCalls++
+	if f.infoErr != nil {
+		return true, f.infoErr
+	}
 	return f.external, nil
 }
 
@@ -258,9 +262,6 @@ func TestSlackEventsGiveLiveCardsOnlyToOrgWideDocs(t *testing.T) {
 			t.Errorf("org card missing %q: %s", want, org)
 		}
 	}
-	if p := card("private"); strings.Contains(p, "fixture") || !strings.Contains(p, "slashdocs document") {
-		t.Errorf("private card leaks or is not neutral: %s", p)
-	}
 	if a := card("aidocs"); !strings.Contains(a, "Org plan") || !strings.Contains(a, "https://docs.example/app/d/") || strings.Contains(a, "aidocs.example") {
 		t.Errorf("aidocs card should be live with a current-origin button: %s", a)
 	}
@@ -273,29 +274,31 @@ func TestSlackEventsGiveLiveCardsOnlyToOrgWideDocs(t *testing.T) {
 	if f := card("folderDoc"); !strings.Contains(f, "Folder doc") {
 		t.Errorf("folder-inherited org-wide doc should be live: %s", f)
 	}
-	if g := card("groupDoc"); strings.Contains(g, "Group only plan") || !strings.Contains(g, "slashdocs document") {
-		t.Errorf("a Google-group-only doc must get the neutral card: %s", g)
-	}
-	for _, name := range []string{"folderLink", "foreign"} {
+	for _, name := range []string{"private", "groupDoc", "folderLink", "foreign"} {
 		if _, ok := call.unfurls[links[name]]; ok {
 			t.Errorf("%s link must not be unfurled", name)
 		}
 	}
 }
 
-func TestSlackEventsUseNeutralCardsWhenOutsidersMightSee(t *testing.T) {
+func TestSlackEventsSkipUnfurlWhenOutsidersMightSee(t *testing.T) {
 	cases := []struct {
 		name, deployment, channel, source string
 		external, sharedEvent, wantInfo   bool
+		infoErr                           error
 	}{
 		{name: "shared with another org", deployment: server.DeploymentOrg, channel: "C1", source: "conversations_history", external: true, wantInfo: true},
+		{name: "event marks channel external", deployment: server.DeploymentOrg, channel: "C1", source: "conversations_history", sharedEvent: true},
 		{name: "direct message with another org", deployment: server.DeploymentOrg, channel: "D1", source: "conversations_history", sharedEvent: true},
+		{name: "private channel with another org", deployment: server.DeploymentOrg, channel: "G1", source: "conversations_history", sharedEvent: true, infoErr: &notifications.DeliveryError{Code: "channel_not_found", Permanent: true}},
+		{name: "conversation lookup fails", deployment: server.DeploymentOrg, channel: "C1", source: "conversations_history", wantInfo: true, infoErr: &notifications.DeliveryError{Code: "transport"}},
 		{name: "preview while typing", deployment: server.DeploymentOrg, channel: "COMPOSER", source: "composer"},
 		{name: "public deployment", deployment: server.DeploymentPublic, channel: "C1", source: "conversations_history"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			u := newFakeUnfurler(tc.external)
+			u.infoErr = tc.infoErr
 			e := slackEnv(t, tc.deployment, u)
 			doc, _, _ := orgDoc(t, e)
 			link := "https://docs.example/app/d/" + doc.ID
@@ -304,10 +307,7 @@ func TestSlackEventsUseNeutralCardsWhenOutsidersMightSee(t *testing.T) {
 				body = externalEvent(t, body)
 			}
 			assertStatus(t, postSlack(t, e.h, body, time.Now(), nil), http.StatusOK)
-			text := cardText(t, u.next(t).unfurls[link])
-			if strings.Contains(text, "Org plan") || !strings.Contains(text, "slashdocs document") {
-				t.Fatalf("card must be neutral: %s", text)
-			}
+			u.none(t)
 			u.mu.Lock()
 			defer u.mu.Unlock()
 			if (u.infoCalls > 0) != tc.wantInfo {
@@ -317,21 +317,36 @@ func TestSlackEventsUseNeutralCardsWhenOutsidersMightSee(t *testing.T) {
 	}
 }
 
-// The bot cannot read a direct message between people, so the event tells
-// whether another org is in it.
-func TestSlackEventsGiveLiveCardsInDirectMessagesInsideTheOrg(t *testing.T) {
-	u := newFakeUnfurler(true)
-	e := slackEnv(t, server.DeploymentOrg, u)
-	doc, _, _ := orgDoc(t, e)
-	link := "https://docs.example/app/d/" + doc.ID
-	assertStatus(t, postSlack(t, e.h, linkEvent("D1", "conversations_history", link), time.Now(), nil), http.StatusOK)
-	if text := cardText(t, u.next(t).unfurls[link]); !strings.Contains(text, "Org plan") {
-		t.Fatalf("card must be live: %s", text)
+// The bot cannot read a direct message between people, or a private channel /
+// group message it has not joined, so the event tells whether another org is
+// in it.
+func TestSlackEventsGiveLiveCardsInPrivateConversationsInsideTheOrg(t *testing.T) {
+	cases := []struct {
+		name, channel string
+		infoErr       error
+		wantInfo      int
+	}{
+		{name: "direct message", channel: "D1", wantInfo: 0},
+		{name: "private channel without bot", channel: "C_PRIVATE", infoErr: &notifications.DeliveryError{Code: "channel_not_found", Permanent: true}, wantInfo: 1},
+		{name: "group direct message without bot", channel: "G_MPIM", infoErr: &notifications.DeliveryError{Code: "channel_not_found", Permanent: true}, wantInfo: 1},
 	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.infoCalls != 0 {
-		t.Fatalf("conversations.info calls = %d, want 0", u.infoCalls)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newFakeUnfurler(true)
+			u.infoErr = tc.infoErr
+			e := slackEnv(t, server.DeploymentOrg, u)
+			doc, _, _ := orgDoc(t, e)
+			link := "https://docs.example/app/d/" + doc.ID
+			assertStatus(t, postSlack(t, e.h, linkEvent(tc.channel, "conversations_history", link), time.Now(), nil), http.StatusOK)
+			if text := cardText(t, u.next(t).unfurls[link]); !strings.Contains(text, "Org plan") {
+				t.Fatalf("card must be live: %s", text)
+			}
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			if u.infoCalls != tc.wantInfo {
+				t.Fatalf("conversations.info calls = %d, want %d", u.infoCalls, tc.wantInfo)
+			}
+		})
 	}
 }
 

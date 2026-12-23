@@ -148,6 +148,19 @@ func TestRenderRouteAcceptsEquivalentCanonicalHost(t *testing.T) {
 	assertStatus(t, rr, http.StatusOK)
 }
 
+func TestRenderRouteAsksTheAppForANewURLAfterTheTokenExpires(t *testing.T) {
+	e := newConfiguredTestEnv(t, server.Config{Environment: "test", AppOrigin: "https://app.example", SessionSecret: "test-secret"})
+	token := (auth.SessionCodec{Secret: []byte("test-secret")}).SignForAudience("render:"+e.doc.ID+"/"+e.ver.ID, "render", -time.Minute)
+	rr := do(t, e.h, http.MethodGet, "/v/"+e.doc.ID+"/"+e.ver.ID+"?token="+token, "", nil)
+	assertStatus(t, rr, http.StatusUnauthorized)
+	if !strings.Contains(rr.Body.String(), "slashdocs:render-expired") {
+		t.Fatalf("body = %q, want the render-expired message", rr.Body.String())
+	}
+	if csp := rr.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors https://app.example") {
+		t.Fatalf("CSP = %q, want frame-ancestors https://app.example", csp)
+	}
+}
+
 func TestRenderRouteReturnsWrapperNotRawHTML(t *testing.T) {
 	e := newConfiguredTestEnv(t, server.Config{Environment: "test", AppOrigin: "https://app.example", SessionSecret: "test-secret"})
 	docID, verID := e.createDocument("Doc", "<html><body>x</body></html>", fixtureOwner)

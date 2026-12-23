@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { implForWrapper } from "jsdom/lib/generated/idl/utils.js";
 
 import { parseSource, tagSource } from "../src/lib/source-edits.ts";
+import { describeAnchor } from "../bridge/anchoring/index.ts";
 
 // The bridge runs once, in a window that holds the frame of the document.
 // Here that window is its own parent, so the test sees what the bridge
@@ -117,4 +118,139 @@ test("a patch of a script string changes each place where a script shows it, or 
   expect([made.textContent, own.textContent]).toEqual(["Set", "Ready"]);
   // The app counted another number of places: the frame loads again.
   expect(patch(2)).toMatchObject({ type: "slashdocs:text-patched", ok: false });
+});
+
+// A document whose text is split over two ARIA tabs, as documents often put
+// it, with the second tab closed unless a click opens it.
+async function tabbedDocument(id = "c1") {
+  const source = `<!doctype html>
+<html><body>
+<div role="tablist">
+  <button role="tab" id="tab-one" aria-controls="panel-one" aria-selected="true">One</button>
+  <button role="tab" id="tab-two" aria-controls="panel-two" aria-selected="false">Two</button>
+</div>
+<section role="tabpanel" id="panel-one" aria-labelledby="tab-one"><p>Shown words</p></section>
+<section role="tabpanel" id="panel-two" aria-labelledby="tab-two" hidden><p id="hidden">Hidden words</p></section>
+</body></html>`;
+  const tagged = tagSource(await parseSource(source));
+  const d = frame.contentDocument!;
+  d.replaceChild(
+    d.importNode(
+      new DOMParser().parseFromString(tagged, "text/html").documentElement,
+      true,
+    ),
+    d.documentElement,
+  );
+  const state = { shown: 0 };
+  d.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) =>
+    tab.addEventListener("click", () => {
+      state.shown += 1;
+      const open = d.getElementById(tab.getAttribute("aria-controls")!);
+      d.querySelectorAll('[role="tabpanel"]').forEach((panel) =>
+        panel.toggleAttribute("hidden", panel !== open),
+      );
+    }),
+  );
+  const node = d.getElementById("hidden")!.firstChild as Text;
+  const range = d.createRange();
+  range.setStart(node, 0);
+  range.setEnd(node, node.data.length);
+  fromApp({
+    type: "slashdocs:paint",
+    comments: [{ id, anchor: describeAnchor(d.body, range) }],
+  });
+  const mark = d.querySelector(`mark.slashdocs-mark[data-cid="${id}"]`);
+  expect(mark).not.toBeNull();
+  return { d, state, mark: mark! };
+}
+
+test("a thread whose text is in a tab that is not shown opens that tab", async () => {
+  const { d, state } = await tabbedDocument();
+  posted = [];
+  fromApp({ type: "slashdocs:watch", id: "c1" });
+  expect(state.shown).toBe(1);
+  expect(d.getElementById("panel-two")!.hasAttribute("hidden")).toBe(false);
+  expect(d.getElementById("panel-one")!.hasAttribute("hidden")).toBe(true);
+  // The app must not take the bridge's own click as the reader's, which
+  // would close the thread that it opens.
+  expect(posted.filter((m) => m.type === "slashdocs:document-click")).toEqual([]);
+});
+
+test("a thread whose text shows changes no tab", async () => {
+  const { state, mark } = await tabbedDocument("c2");
+  // jsdom has no layout: say that this mark shows.
+  mark.getBoundingClientRect = () => new DOMRect(0, 0, 40, 16);
+  fromApp({ type: "slashdocs:watch", id: "c2" });
+  expect(state.shown).toBe(0);
+});
+
+test("reveals a hidden tab or collapsed details when watch arrives before paint", async () => {
+  const source = `<!doctype html>
+<html><body>
+<div role="tablist">
+  <button role="tab" id="tab-a" aria-controls="panel-a" aria-selected="true">A</button>
+  <button role="tab" id="tab-b" aria-controls="panel-b" aria-selected="false">B</button>
+</div>
+<section role="tabpanel" id="panel-a" aria-labelledby="tab-a"><p>Visible</p></section>
+<section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden><p id="in-tab">Tab text</p></section>
+<details id="det"><summary>More</summary><p id="in-details">Details text</p></details>
+</body></html>`;
+  const tagged = tagSource(await parseSource(source));
+  const d = frame.contentDocument!;
+  d.replaceChild(
+    d.importNode(
+      new DOMParser().parseFromString(tagged, "text/html").documentElement,
+      true,
+    ),
+    d.documentElement,
+  );
+  d.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) =>
+    tab.addEventListener("click", () => {
+      const open = d.getElementById(tab.getAttribute("aria-controls")!);
+      d.querySelectorAll('[role="tabpanel"]').forEach((panel) =>
+        panel.toggleAttribute("hidden", panel !== open),
+      );
+    }),
+  );
+  const tabAnchor = (() => {
+    const node = d.getElementById("in-tab")!.firstChild as Text;
+    const r = d.createRange();
+    r.setStart(node, 0);
+    r.setEnd(node, node.data.length);
+    return describeAnchor(d.body, r);
+  })();
+  const detailsAnchor = (() => {
+    const node = d.getElementById("in-details")!.firstChild as Text;
+    const r = d.createRange();
+    r.setStart(node, 0);
+    r.setEnd(node, node.data.length);
+    return describeAnchor(d.body, r);
+  })();
+
+  // Deep-link order: watch arrives before paint.
+  fromApp({ type: "slashdocs:watch", id: "c-tab" });
+  expect(d.getElementById("panel-b")!.hasAttribute("hidden")).toBe(true);
+  fromApp({
+    type: "slashdocs:paint",
+    comments: [
+      { id: "c-tab", anchor: tabAnchor },
+      { id: "c-det", anchor: detailsAnchor },
+    ],
+    active: "c-tab",
+  });
+  expect(d.getElementById("panel-b")!.hasAttribute("hidden")).toBe(false);
+
+  // Jumping to the collapsed <details> comment opens <details> even when the
+  // browser reports a non-zero box for content-visibility:hidden content, and
+  // pulsing it again after collapsing re-opens it.
+  const detMark = d.querySelector('mark.slashdocs-mark[data-cid="c-det"]')!;
+  detMark.getBoundingClientRect = () => new DOMRect(0, 0, 40, 16);
+  detMark.scrollIntoView = vi.fn();
+  fromApp({ type: "slashdocs:watch", id: "c-det" });
+  const det = d.getElementById("det") as HTMLDetailsElement;
+  expect(det.open).toBe(true);
+  det.open = false;
+  fromApp({ type: "slashdocs:pulse", id: "c-det" });
+  expect(det.open).toBe(true);
+  expect(detMark.scrollIntoView).toHaveBeenCalledTimes(2);
 });

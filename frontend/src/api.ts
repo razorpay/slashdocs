@@ -560,14 +560,17 @@ export const api = {
     request<{ items: UserPrincipal[] }>(`/v1/users?q=${encodeURIComponent(q)}`),
   searchGoogleGroups: (q: string) =>
     request<{ items: GoogleGroup[] }>(`/v1/google-groups?q=${encodeURIComponent(q)}`),
+  // allowSecrets keeps the secrets, such as API keys, that the server finds
+  // in the file. Without it, the server refuses such a file with
+  // secrets_detected.
+  // Without a folder, the document is at the root.
   // expiresIn is a period from now, such as "7d", after which the server
-  // deletes the document. allowSecrets keeps the secrets, such as API keys,
-  // that the server finds in the file. Without it, the server refuses such a
-  // file with secrets_detected.
+  // deletes the document.
   createDocument: async (
     title: string,
     file: File,
     allowSecrets = false,
+    folderId?: string,
     expiresIn?: string,
   ) => {
     const fd = new FormData();
@@ -575,6 +578,7 @@ export const api = {
     fd.set("file", file);
     if (expiresIn) fd.set("expires_in", expiresIn);
     if (allowSecrets) fd.set("allow_secrets", "true");
+    if (folderId) fd.set("folder_id", folderId);
     const created = await request<{
       id: string;
       current_version_id: string;
@@ -582,6 +586,8 @@ export const api = {
       // Present when the server applied its configured default sharing
       // grant to the new document.
       default_grant?: { grant_id: string; role: string };
+      // Present when the folder shares the document with more people.
+      permission_warning?: { message: string };
       security_notice?: SecurityNotice;
     }>("/v1/documents", {
       method: "POST",

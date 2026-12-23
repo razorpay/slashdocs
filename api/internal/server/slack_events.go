@@ -28,7 +28,8 @@ import (
 
 // Slack link previews. A link gets the live card only on an org deployment,
 // for a doc the whole org can open, in a conversation without outsiders.
-// Anything else, including errors, gets the neutral card.
+// Anything else, including private docs, external channels, composer previews
+// and errors, is left without an unfurl card.
 
 const (
 	slackSignatureMaxAge  = 5 * time.Minute
@@ -136,17 +137,23 @@ func postedByThisBot(env slackEnvelope) bool {
 
 func (h handlers) unfurlLinks(ctx context.Context, event slackLinkEvent, extShared bool) {
 	target := notifications.UnfurlTarget{Channel: event.Channel, TS: event.MessageTS, UnfurlID: event.UnfurlID, Source: event.Source}
-	// Composer previews and failed lookups count as external.
+	// Composer previews count as external. When the event already reports
+	// another org, skip the lookup. For direct messages, or private channels
+	// and group DMs the bot has not joined (channel_not_found), the event's
+	// is_ext_shared_channel field tells. Any other lookup failure counts as
+	// external.
 	isExternal := sync.OnceValue(func() bool {
-		if target.IsComposer() {
+		if target.IsComposer() || extShared {
 			return true
 		}
-		// The bot cannot read a direct message between people, so the event tells.
 		if strings.HasPrefix(target.Channel, "D") {
-			return extShared
+			return false
 		}
 		external, err := h.deps.slackUnfurler.IsExternalChannel(ctx, target.Channel)
 		if err != nil {
+			if slackErrorCode(err) == "channel_not_found" {
+				return false
+			}
 			slog.WarnContext(ctx, "slack conversation lookup failed",
 				slog.String("channel", target.Channel), slog.String("delivery_code", slackErrorCode(err)))
 			return true
@@ -160,7 +167,11 @@ func (h handlers) unfurlLinks(ctx context.Context, event slackLinkEvent, extShar
 		if !ok {
 			continue
 		}
-		unfurls[link.URL] = h.docUnfurl(ctx, docID, versionID, isExternal)
+		card := h.docUnfurl(ctx, docID, versionID, isExternal)
+		if card == nil {
+			continue
+		}
+		unfurls[link.URL] = card
 		docIDs = append(docIDs, docID)
 	}
 	if len(unfurls) == 0 {
@@ -181,26 +192,25 @@ func slackErrorCode(err error) string {
 	return "internal"
 }
 
-// docUnfurl gives the neutral card on any failed lookup, so a live card never
-// shows wrong facts.
+// docUnfurl returns the live preview card for an eligible org-wide document, or
+// nil when the link should be left without an unfurl card.
 func (h handlers) docUnfurl(ctx context.Context, docID, versionID string, isExternal func() bool) map[string]any {
-	neutral := notifications.NeutralUnfurl()
 	// Rule 1: on a public deployment "anyone" means anyone with a Google account.
 	if h.deps.deployment != DeploymentOrg {
-		return neutral
+		return nil
 	}
 	// Rule 2: the whole org can open it; folder grants count, and a missing doc is RoleNone.
 	role, err := h.deps.repository.RoleForDocument(ctx, auth.Principal{Type: auth.PrincipalAnyone}, docID)
 	if err != nil || !atLeast(role, repo.RoleViewer) {
-		return neutral
+		return nil
 	}
 	// Rule 3: nobody from another organization is in the conversation.
 	if isExternal() {
-		return neutral
+		return nil
 	}
 	doc, err := h.deps.repository.GetDocument(ctx, docID)
 	if err != nil {
-		return neutral
+		return nil
 	}
 	card := notifications.DocCard{
 		Title: doc.Title,
@@ -209,16 +219,16 @@ func (h handlers) docUnfurl(ctx context.Context, docID, versionID string, isExte
 	}
 	version, err := h.shownVersion(ctx, doc, versionID)
 	if err != nil {
-		return neutral
+		return nil
 	}
 	preview, err := h.deps.repository.VersionPreview(ctx, version.ID)
 	if err != nil {
-		return neutral
+		return nil
 	}
 	card.Version, card.Text = version.Number, preview.Text
 	comments, err := h.deps.repository.ListComments(ctx, docID, "open", "")
 	if err != nil {
-		return neutral
+		return nil
 	}
 	// Replies are stored as open, so count threads.
 	for _, cm := range comments {

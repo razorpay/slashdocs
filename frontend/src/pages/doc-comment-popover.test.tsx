@@ -1,6 +1,6 @@
-import { createRef, useState } from "react";
+import { createRef, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -90,6 +90,54 @@ it("moves to the next thread without closing, and fades its content in", async (
   expect(screen.getByRole("dialog", { name: "Comment thread" })).toBe(dialog);
   await vi.waitFor(() => expect(screen.queryByText("Look here")).toBeNull());
   expect(screen.getByText("And here")).toBeInTheDocument();
+});
+
+it("opens a thread whose text the frame cannot bring into view, at the top right", () => {
+  const frameEl = document.body.appendChild(document.createElement("iframe"));
+  function Unseen() {
+    const [client] = useState(() => new QueryClient());
+    const frame = useRef(frameEl);
+    const ctx = {
+      docId: "doc-1",
+      comments: [c],
+      drafts: [],
+      activeComment: "c1",
+      setActiveComment: () => {},
+      readThread: () => {},
+      unanchoredComments: new Set<string>(),
+      movedPins: new Set(),
+      signIn: () => {},
+    } as unknown as DocContextValue;
+    return (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <DocProvider value={ctx}>
+            <CommentPopovers
+              frame={frame}
+              bounds={createRef()}
+              origin="http://app.test"
+              ready
+              postToFrame={() => {}}
+            />
+          </DocProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+  render(<Unseen />);
+  // The frame has not answered yet, so the thread waits instead of jumping.
+  expect(screen.queryByRole("dialog", { name: "Comment thread" })).toBeNull();
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "slashdocs:anchor-rect", id: "c1", rect: null },
+        origin: "http://app.test",
+        source: frameEl.contentWindow,
+      }),
+    );
+  });
+  expect(screen.getByRole("dialog", { name: "Comment thread" })).toBeInTheDocument();
+  frameEl.remove();
 });
 
 it("leaves the focus in the document", () => {

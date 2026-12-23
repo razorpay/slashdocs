@@ -26,8 +26,27 @@ export function NotificationToggle({ documentId }: { documentId?: string }) {
     onMutate: async (enabled) => {
       await qc.cancelQueries({ queryKey });
       const previous = qc.getQueryData<NotificationPreferences>(queryKey);
-      if (previous) qc.setQueryData(queryKey, { ...previous, enabled });
+      if (previous) {
+        const globalDisabled = previous.enabled && !previous.effective_enabled;
+        qc.setQueryData(queryKey, {
+          ...previous,
+          enabled,
+          effective_enabled: enabled && !globalDisabled,
+        });
+      }
       return { previous };
+    },
+    onSuccess: (saved) => {
+      if (!last()) return;
+      qc.setQueryData(queryKey, saved);
+      if (!documentId) return;
+      toast(
+        saved.effective_enabled
+          ? "Notifications enabled for this document"
+          : saved.enabled
+            ? "Document unmuted, but chat notifications are off in your profile"
+            : "Notifications muted for this document",
+      );
     },
     onError: (e, _enabled, context) => {
       if (last()) qc.setQueryData(queryKey, context?.previous);
@@ -38,10 +57,13 @@ export function NotificationToggle({ documentId }: { documentId?: string }) {
   const enabled = prefs.data?.enabled ?? false;
   const label = documentId ? "Notifications for this document" : "Chat notifications";
   const disabled = prefs.isLoading || !!prefs.error;
-  const title =
-    documentId && enabled && !prefs.data?.effective_enabled
+  const docTooltip = !prefs.data
+    ? label
+    : enabled && !prefs.data.effective_enabled
       ? "Notifications are disabled in your profile"
-      : label;
+      : enabled
+        ? "Mute notifications for this document"
+        : "Unmute notifications for this document";
   if (documentId) {
     // A switch that did not load does not guess: it loads again on a click.
     if (prefs.error)
@@ -66,7 +88,7 @@ export function NotificationToggle({ documentId }: { documentId?: string }) {
         role="switch"
         aria-checked={enabled}
         aria-label={label}
-        title={title}
+        tooltip={docTooltip}
         disabled={disabled}
         onClick={() => update.mutate(!enabled)}
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-[var(--color-fg-muted)] transition-colors hover:bg-[var(--color-surface-muted)] disabled:opacity-50"
@@ -94,7 +116,7 @@ export function NotificationToggle({ documentId }: { documentId?: string }) {
         role="switch"
         aria-checked={enabled}
         aria-label={label}
-        title={title}
+        title={label}
         disabled={disabled}
         onClick={() => update.mutate(!enabled)}
         className="flex h-10 w-12 shrink-0 items-center disabled:opacity-50"
