@@ -32,7 +32,7 @@
     "approx-string-match": "^2.0.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "framer-motion": "^14.9.1",
     "lucide-react": "^1.69.0",
     "parse5": "^8.0.1",
