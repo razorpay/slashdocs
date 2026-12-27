@@ -104,7 +104,7 @@ func plainText(n ast.Node, source []byte) string {
 	return s.String()
 }
 
-var frontMatterField = regexp.MustCompile(`(?m)^([\w-]+):(?:[ \t]+(.*?))?[ \t]*$`)
+var frontMatterField = regexp.MustCompile(`(?m)^([\w-]+):(?:[ \t]|$)`)
 
 // frontMatter splits the YAML front matter off a source, and returns its
 // title and description. A source that starts with a rule, and has text with
@@ -118,35 +118,42 @@ func frontMatter(source []byte) (body []byte, title, description string) {
 	if !ok {
 		return source, "", ""
 	}
-	fields := map[string]yaml.Node{}
-	if err := yaml.Unmarshal(raw, &fields); err == nil {
-		return body, scalar(fields["title"]), scalar(fields["description"])
-	}
-	// People also write fields that are not valid YAML, such as a title with
-	// a colon in it. Read those line by line.
-	lines := frontMatterField.FindAllSubmatch(raw, -1)
-	if len(lines) == 0 {
+	fields := frontMatterField.FindAllSubmatchIndex(raw, -1)
+	if len(fields) == 0 && len(bytes.TrimSpace(raw)) > 0 {
 		return source, "", ""
 	}
-	for _, m := range lines {
-		value := strings.Trim(string(m[2]), `"'`)
-		switch string(m[1]) {
+	for i, m := range fields {
+		end := len(raw)
+		if i+1 < len(fields) {
+			end = fields[i+1][0]
+		}
+		switch string(raw[m[2]:m[3]]) {
 		case "title":
-			title = value
+			title = fieldText(raw[m[0]:end])
 		case "description":
-			description = value
+			description = fieldText(raw[m[0]:end])
 		}
 	}
 	return body, title, description
 }
 
-// scalar returns the text of a YAML value on one line, or "" for a list or a
-// map.
-func scalar(n yaml.Node) string {
-	if n.Kind != yaml.ScalarNode {
-		return ""
+// fieldText returns the text of a YAML field on one line, or "" for a list or
+// a map. Each field is read alone, because people also write fields that are
+// not valid YAML, such as a title with a colon in it. The text of such a field
+// is the rest of its line.
+func fieldText(field []byte) string {
+	var value map[string]yaml.Node
+	if err := yaml.Unmarshal(field, &value); err != nil {
+		line, _, _ := strings.Cut(string(field), "\n")
+		_, text, _ := strings.Cut(line, ":")
+		return strings.Trim(strings.TrimSpace(text), `"'`)
 	}
-	return strings.Join(strings.Fields(n.Value), " ")
+	for _, n := range value {
+		if n.Kind == yaml.ScalarNode {
+			return strings.Join(strings.Fields(n.Value), " ")
+		}
+	}
+	return ""
 }
 
 // blocks writes fenced code: Mermaid as a diagram, math as a formula, and
