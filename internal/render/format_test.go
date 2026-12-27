@@ -94,6 +94,30 @@ func TestMarkdown(t *testing.T) {
 	}, "[!WARNING]", "title:")
 }
 
+func TestMarkdownFrontMatter(t *testing.T) {
+	for _, c := range []struct{ name, source, want, absent string }{
+		{"folded", "---\ntitle: Plan\ndescription: >\n  A long\n  lead.\n---\nBody\n", `<h1>Plan</h1><p class="lead">A long lead.</p><p>Body</p>`, "&gt;"},
+		{"literal", "---\ndescription: |-\n  A lead.\ntags:\n  - a\n---\nBody\n", `<p class="lead">A lead.</p><p>Body</p>`, "|-"},
+		{"quotes in the title", "---\ntitle: Guide to \"slashdocs\"\n---\nBody\n", "<h1>Guide to &#34;slashdocs&#34;</h1>", "title:"},
+		{"comment", "---\ntitle: Plan # draft\n---\nBody\n", "<h1>Plan</h1>", "draft"},
+		{"number and date", "---\ntitle: 2026\ndescription: 2026-01-02\n---\nBody\n", `<h1>2026</h1><p class="lead">2026-01-02</p>`, "title:"},
+		{"not valid YAML", "---\ntitle: Launch: phase 2\n---\nBody\n", "<h1>Launch: phase 2</h1><p>Body</p>", "title:"},
+		{"not valid YAML before a folded field", "---\ntitle: Launch: phase 2\ndescription: >-\n  A long\n  lead.\n---\nBody\n", `<h1>Launch: phase 2</h1><p class="lead">A long lead.</p><p>Body</p>`, "&gt;"},
+		{"other keys after a field that is not valid", "---\ntitle: Launch: phase 2\ndescription: A lead.\nauthor.name: Jane\n---\nBody\n", `<h1>Launch: phase 2</h1><p class="lead">A lead.</p><p>Body</p>`, "Jane"},
+		{"dotted key", "---\ntitle: Plan\nauthor.name: Jane\n---\nBody\n", "<h1>Plan</h1><p>Body</p>", "Jane"},
+		{"quoted key", "---\n\"title\": Plan\n---\nBody\n", "<h1>Plan</h1><p>Body</p>", "title"},
+		{"flow map", "---\n{title: Plan, tags: [a]}\n---\nBody\n", "<h1>Plan</h1><p>Body</p>", "tags"},
+		{"list title", "---\ntitle: [a, b]\n---\nBody\n", "<p>Body</p>", "<h1>"},
+		{"empty", "---\n\n---\nBody\n", "<p>Body</p>", "<hr>"},
+		{"heading between rules", "---\n\n# Plan\n\n---\n\nMore.\n", ">Plan</h1>", `class="lead">`},
+		{"text between rules", "---\n\nIntro.\n\n---\n\nMore.\n", "<p>Intro.</p>", `class="lead">`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			contains(t, Markdown.Page([]byte(c.source)), []string{c.want}, c.absent)
+		})
+	}
+}
+
 // A text of three sections has contents, whose links hold no text that a
 // comment can quote.
 func TestMarkdownContents(t *testing.T) {

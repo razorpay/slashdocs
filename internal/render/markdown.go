@@ -17,6 +17,7 @@ import (
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+	"go.yaml.in/yaml/v3"
 )
 
 // md reads GitHub Flavored Markdown with footnotes, definition lists, math
@@ -103,28 +104,67 @@ func plainText(n ast.Node, source []byte) string {
 	return s.String()
 }
 
-var frontMatterField = regexp.MustCompile(`(?m)^(title|description):[ \t]*(.+?)[ \t]*$`)
+// frontMatterField matches the start of a field, and frontMatterLine the start
+// of a line that is not a part of the field before it.
+var (
+	frontMatterField = regexp.MustCompile(`(?m)^[\w-]+:(?:[ \t]|$)`)
+	frontMatterLine  = regexp.MustCompile(`(?m)^\S`)
+)
 
 // frontMatter splits the YAML front matter off a source, and returns its
-// title and description.
+// title and description. A source that starts with a rule, and has text with
+// no fields before the next one, has no front matter.
 func frontMatter(source []byte) (body []byte, title, description string) {
 	rest, ok := bytes.CutPrefix(source, []byte("---\n"))
 	if !ok {
 		return source, "", ""
 	}
-	yaml, body, ok := bytes.Cut(rest, []byte("\n---"))
+	raw, body, ok := bytes.Cut(rest, []byte("\n---"))
 	if !ok {
 		return source, "", ""
 	}
-	for _, m := range frontMatterField.FindAllSubmatch(yaml, -1) {
-		value := strings.Trim(string(m[2]), `"'`)
-		if string(m[1]) == "title" {
-			title = value
-		} else {
-			description = value
-		}
+	var fields map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &fields); err == nil && len(fields) > 0 {
+		return body, scalar(fields["title"]), scalar(fields["description"])
 	}
-	return body, title, description
+	if len(bytes.TrimSpace(raw)) > 0 && !frontMatterField.Match(raw) {
+		return source, "", ""
+	}
+	return body, looseField(raw, "title"), looseField(raw, "description")
+}
+
+// looseField returns the text of a field of front matter that is not valid
+// YAML as a whole. It reads the field alone. When the field itself is not
+// valid, as a title with a colon in it, its text is the rest of its line.
+func looseField(raw []byte, name string) string {
+	key := []byte(name + ":")
+	for _, at := range frontMatterLine.FindAllIndex(raw, -1) {
+		field := raw[at[0]:]
+		if !bytes.HasPrefix(field, key) {
+			continue
+		}
+		if end := bytes.IndexByte(field, '\n'); end >= 0 {
+			if next := frontMatterLine.FindIndex(field[end+1:]); next != nil {
+				field = field[:end+1+next[0]]
+			}
+		}
+		var value map[string]yaml.Node
+		if err := yaml.Unmarshal(field, &value); err == nil {
+			return scalar(value[name])
+		}
+		line, _, _ := bytes.Cut(field[len(key):], []byte("\n"))
+		return strings.Trim(strings.TrimSpace(string(line)), `"'`)
+	}
+	return ""
+}
+
+// scalar returns the text of a YAML value on one line, or "" for a list or a
+// map.
+func scalar(n yaml.Node) string {
+	if n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return strings.Join(strings.Fields(n.Value), " ")
 }
 
 // blocks writes fenced code: Mermaid as a diagram, math as a formula, and
