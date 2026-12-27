@@ -17,6 +17,7 @@ import (
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+	"go.yaml.in/yaml/v3"
 )
 
 // md reads GitHub Flavored Markdown with footnotes, definition lists, math
@@ -103,28 +104,49 @@ func plainText(n ast.Node, source []byte) string {
 	return s.String()
 }
 
-var frontMatterField = regexp.MustCompile(`(?m)^(title|description):[ \t]*(.+?)[ \t]*$`)
+var frontMatterField = regexp.MustCompile(`(?m)^([\w-]+):(?:[ \t]+(.*?))?[ \t]*$`)
 
 // frontMatter splits the YAML front matter off a source, and returns its
-// title and description.
+// title and description. A source that starts with a rule, and has text with
+// no fields before the next one, has no front matter.
 func frontMatter(source []byte) (body []byte, title, description string) {
 	rest, ok := bytes.CutPrefix(source, []byte("---\n"))
 	if !ok {
 		return source, "", ""
 	}
-	yaml, body, ok := bytes.Cut(rest, []byte("\n---"))
+	raw, body, ok := bytes.Cut(rest, []byte("\n---"))
 	if !ok {
 		return source, "", ""
 	}
-	for _, m := range frontMatterField.FindAllSubmatch(yaml, -1) {
+	fields := map[string]yaml.Node{}
+	if err := yaml.Unmarshal(raw, &fields); err == nil {
+		return body, scalar(fields["title"]), scalar(fields["description"])
+	}
+	// People also write fields that are not valid YAML, such as a title with
+	// a colon in it. Read those line by line.
+	lines := frontMatterField.FindAllSubmatch(raw, -1)
+	if len(lines) == 0 {
+		return source, "", ""
+	}
+	for _, m := range lines {
 		value := strings.Trim(string(m[2]), `"'`)
-		if string(m[1]) == "title" {
+		switch string(m[1]) {
+		case "title":
 			title = value
-		} else {
+		case "description":
 			description = value
 		}
 	}
 	return body, title, description
+}
+
+// scalar returns the text of a YAML value on one line, or "" for a list or a
+// map.
+func scalar(n yaml.Node) string {
+	if n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return strings.Join(strings.Fields(n.Value), " ")
 }
 
 // blocks writes fenced code: Mermaid as a diagram, math as a formula, and
