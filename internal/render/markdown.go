@@ -104,7 +104,12 @@ func plainText(n ast.Node, source []byte) string {
 	return s.String()
 }
 
-var frontMatterField = regexp.MustCompile(`(?m)^([\w-]+):(?:[ \t]|$)`)
+// frontMatterField matches the start of a field, and frontMatterLine the start
+// of a line that is not a part of the field before it.
+var (
+	frontMatterField = regexp.MustCompile(`(?m)^[\w-]+:(?:[ \t]|$)`)
+	frontMatterLine  = regexp.MustCompile(`(?m)^\S`)
+)
 
 // frontMatter splits the YAML front matter off a source, and returns its
 // title and description. A source that starts with a rule, and has text with
@@ -118,42 +123,48 @@ func frontMatter(source []byte) (body []byte, title, description string) {
 	if !ok {
 		return source, "", ""
 	}
-	fields := frontMatterField.FindAllSubmatchIndex(raw, -1)
-	if len(fields) == 0 && len(bytes.TrimSpace(raw)) > 0 {
+	var fields map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &fields); err == nil && len(fields) > 0 {
+		return body, scalar(fields["title"]), scalar(fields["description"])
+	}
+	if len(bytes.TrimSpace(raw)) > 0 && !frontMatterField.Match(raw) {
 		return source, "", ""
 	}
-	for i, m := range fields {
-		end := len(raw)
-		if i+1 < len(fields) {
-			end = fields[i+1][0]
-		}
-		switch string(raw[m[2]:m[3]]) {
-		case "title":
-			title = fieldText(raw[m[0]:end])
-		case "description":
-			description = fieldText(raw[m[0]:end])
-		}
-	}
-	return body, title, description
+	return body, looseField(raw, "title"), looseField(raw, "description")
 }
 
-// fieldText returns the text of a YAML field on one line, or "" for a list or
-// a map. Each field is read alone, because people also write fields that are
-// not valid YAML, such as a title with a colon in it. The text of such a field
-// is the rest of its line.
-func fieldText(field []byte) string {
-	var value map[string]yaml.Node
-	if err := yaml.Unmarshal(field, &value); err != nil {
-		line, _, _ := strings.Cut(string(field), "\n")
-		_, text, _ := strings.Cut(line, ":")
-		return strings.Trim(strings.TrimSpace(text), `"'`)
-	}
-	for _, n := range value {
-		if n.Kind == yaml.ScalarNode {
-			return strings.Join(strings.Fields(n.Value), " ")
+// looseField returns the text of a field of front matter that is not valid
+// YAML as a whole. It reads the field alone. When the field itself is not
+// valid, as a title with a colon in it, its text is the rest of its line.
+func looseField(raw []byte, name string) string {
+	key := []byte(name + ":")
+	for _, at := range frontMatterLine.FindAllIndex(raw, -1) {
+		field := raw[at[0]:]
+		if !bytes.HasPrefix(field, key) {
+			continue
 		}
+		if end := bytes.IndexByte(field, '\n'); end >= 0 {
+			if next := frontMatterLine.FindIndex(field[end+1:]); next != nil {
+				field = field[:end+1+next[0]]
+			}
+		}
+		var value map[string]yaml.Node
+		if err := yaml.Unmarshal(field, &value); err == nil {
+			return scalar(value[name])
+		}
+		line, _, _ := bytes.Cut(field[len(key):], []byte("\n"))
+		return strings.Trim(strings.TrimSpace(string(line)), `"'`)
 	}
 	return ""
+}
+
+// scalar returns the text of a YAML value on one line, or "" for a list or a
+// map.
+func scalar(n yaml.Node) string {
+	if n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return strings.Join(strings.Fields(n.Value), " ")
 }
 
 // blocks writes fenced code: Mermaid as a diagram, math as a formula, and
