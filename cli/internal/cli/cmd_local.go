@@ -501,10 +501,9 @@ func localHandler(root *os.Root, app fs.FS, info localInfo, me localPrincipal) h
 	store := &localDocs{root: root, me: me, url: info.URL}
 	store.registerDocuments(site)
 	store.registerComments(site)
-	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
-		site.HandleFunc(method+" /v1/", func(w http.ResponseWriter, _ *http.Request) {
-			writeLocalError(w, localError{http.StatusNotImplemented, "slashdocs local does not support this command"})
-		})
+	unsupported := localError{http.StatusNotImplemented, "slashdocs local does not support this command"}
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		site.HandleFunc(method+" /v1/", func(w http.ResponseWriter, _ *http.Request) { writeLocalError(w, unsupported) })
 	}
 	// The CLI prints document links of the server.
 	site.HandleFunc("GET /app/d/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -515,6 +514,10 @@ func localHandler(root *os.Root, app fs.FS, info localInfo, me localPrincipal) h
 	// open as they are.
 	site.HandleFunc("GET /{path...}", func(w http.ResponseWriter, r *http.Request) {
 		p := cleanLocal(r.PathValue("path"))
+		if isLocalCommand(docs, p) {
+			writeLocalError(w, unsupported)
+			return
+		}
 		if st, err := fs.Stat(docs, first(p, ".")); err == nil && !st.IsDir() && !isDocument(p) {
 			//nolint:gosec // G710: rawURL is always a path on this server.
 			http.Redirect(w, r, rawURL(p), http.StatusFound)
@@ -547,6 +550,16 @@ func localHandler(root *os.Root, app fs.FS, info localInfo, me localPrincipal) h
 			http.Error(w, "slashdocs local accepts only loopback host names", http.StatusForbidden)
 		}
 	})
+}
+
+// isLocalCommand says whether p is a path of the server API. A folder of
+// documents can have the name v1 too, so a path that exists is not.
+func isLocalCommand(docs fs.FS, p string) bool {
+	if !strings.HasPrefix(p, "v1/") {
+		return false
+	}
+	_, err := fs.Stat(docs, p)
+	return err != nil || isHidden(p)
 }
 
 // localRenders serves documents on the loopback address, to the frames of
