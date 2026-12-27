@@ -105,6 +105,32 @@ func TestLocalEntries(t *testing.T) {
 	}
 }
 
+// The API of the server is under /v1/, and a folder can have the same name.
+func TestLocalFolderNamedV1(t *testing.T) {
+	l := newTestLocal(t)
+	for _, name := range []string{"spec.html", ".draft.html", "chart.png"} {
+		p := filepath.Join(l.dir, "v1", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for target, want := range map[string]int{
+		"/v1":             http.StatusOK,
+		"/v1/":            http.StatusOK,
+		"/v1/spec.html":   http.StatusOK,
+		"/v1/chart.png":   http.StatusFound,
+		"/v1/.draft.html": http.StatusNotImplemented,
+		"/v1/folders":     http.StatusNotImplemented,
+	} {
+		if w := l.do(http.MethodGet, testApp, target, ""); w.Code != want {
+			t.Errorf("GET %s = %d %s, want %d", target, w.Code, w.Body, want)
+		}
+	}
+}
+
 func TestLocalHosts(t *testing.T) {
 	l := newTestLocal(t)
 	tests := []struct {
