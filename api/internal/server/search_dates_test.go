@@ -58,3 +58,27 @@ func TestSearchPeriod(t *testing.T) {
 		}
 	}
 }
+
+// A month can be too short for the day of today.
+func TestSearchPeriodInShortMonths(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ today, phrase, start, end string }{
+		{"2026-03-31", "1 month ago", "2026-02-28", "2026-03-01"},
+		{"2026-07-31", "1 month ago", "2026-06-30", "2026-07-01"},
+		{"2026-01-31", "2 months ago", "2025-11-30", "2025-12-01"},
+		{"2024-02-29", "1 year ago", "2023-02-28", "2023-03-01"},
+		{"2026-05-30", "last 3 months", "2026-02-28", "2026-05-31"},
+		{"2026-03-10", "29 february", "2024-02-29", "2024-03-01"},
+		{"2026-03-10", "29-02", "2024-02-29", "2024-03-01"},
+		{"2024-02-10", "29 february", "2020-02-29", "2020-03-01"},
+	} {
+		today, err := time.Parse(time.DateOnly, c.today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, end, ok := searchPeriod(c.phrase, today)
+		if got := start.Format(time.DateOnly) + " " + end.Format(time.DateOnly); !ok || got != c.start+" "+c.end {
+			t.Errorf("on %s, searchPeriod(%q) = %s, %v; want %s %s", c.today, c.phrase, got, ok, c.start, c.end)
+		}
+	}
+}

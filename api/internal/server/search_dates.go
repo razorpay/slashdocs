@@ -148,6 +148,10 @@ func calendarDay(today time.Time, month time.Month, day, year int) (start, end t
 		if month > today.Month() || (month == today.Month() && day > today.Day()) {
 			year--
 		}
+		// The most recent 29 February is in a leap year.
+		for month == time.February && day == 29 && daysIn(year, month) < day {
+			year--
+		}
 	}
 	start = time.Date(year, month, day, 0, 0, 0, 0, today.Location())
 	if start.Day() != day {
@@ -163,8 +167,19 @@ func daysSince(day time.Time, weekday time.Weekday) int {
 
 type dateUnit struct{ years, months, days int }
 
+// add moves t by n units. A month that is too short for the day of t gives its
+// last day: one month before 31 March is 28 February, not 3 March.
 func (u dateUnit) add(t time.Time, n int) time.Time {
-	return t.AddDate(n*u.years, n*u.months, n*u.days)
+	if u.days > 0 {
+		return t.AddDate(0, 0, n*u.days)
+	}
+	month := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location()).AddDate(n*u.years, n*u.months, 0)
+	return month.AddDate(0, 0, min(t.Day(), daysIn(month.Year(), month.Month()))-1)
+}
+
+// daysIn returns the number of days in a month.
+func daysIn(year int, month time.Month) int {
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
 var dateUnits = map[string]dateUnit{"day": {days: 1}, "week": {days: 7}, "month": {months: 1}, "year": {years: 1}}
