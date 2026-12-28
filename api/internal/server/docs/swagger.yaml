@@ -668,6 +668,32 @@ definitions:
       role:
         $ref: '#/definitions/repo.Role'
     type: object
+  server.createHighlightRequest:
+    properties:
+      anchor:
+        $ref: '#/definitions/repo.Anchor'
+      color:
+        enum:
+        - green
+        - amber
+        - red
+        type: string
+      seq:
+        description: Seq is the seq of the document that the anchor is on, as for
+          a comment.
+        type: integer
+      trims:
+        description: |-
+          Trims are the caller's older highlights that the new one overlaps. A
+          trim with no anchors deletes its highlight, one anchor replaces the
+          anchor, and two split it. An id that is not the caller's highlight in
+          the document is skipped.
+        items:
+          $ref: '#/definitions/server.highlightTrimRequest'
+        type: array
+      version_id:
+        type: string
+    type: object
   server.createServiceAccountResponse:
     properties:
       disabled:
@@ -920,6 +946,38 @@ definitions:
       url:
         type: string
     type: object
+  server.highlightResponse:
+    properties:
+      anchor:
+        $ref: '#/definitions/repo.Anchor'
+      color:
+        enum:
+        - green
+        - amber
+        - red
+        type: string
+      created_at:
+        type: string
+      created_on_version_id:
+        type: string
+      current_placement:
+        $ref: '#/definitions/server.commentPlacementResponse'
+      document_id:
+        type: string
+      id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  server.highlightTrimRequest:
+    properties:
+      anchors:
+        items:
+          $ref: '#/definitions/repo.Anchor'
+        type: array
+      id:
+        type: string
+    type: object
   server.listResponse-repo_AccessRequest:
     properties:
       items:
@@ -995,6 +1053,13 @@ definitions:
       items:
         items:
           $ref: '#/definitions/server.headingResponse'
+        type: array
+    type: object
+  server.listResponse-server_highlightResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/server.highlightResponse'
         type: array
     type: object
   server.meResponse:
@@ -1082,6 +1147,15 @@ definitions:
           $ref: '#/definitions/server.commentMentionRequest'
         type: array
       status:
+        type: string
+    type: object
+  server.patchHighlightRequest:
+    properties:
+      color:
+        enum:
+        - green
+        - amber
+        - red
         type: string
     type: object
   server.permissionWarning:
@@ -2255,6 +2329,135 @@ paths:
       summary: List document headings and shareable links
       tags:
       - documents
+  /v1/documents/{id}/highlights:
+    get:
+      description: Lists the caller's private highlights of the document. A highlight
+        is never shown to another reader, whatever their role.
+      parameters:
+      - description: Document ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/server.listResponse-server_highlightResponse'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+      summary: List highlights
+      tags:
+      - highlights
+    post:
+      consumes:
+      - application/json
+      description: Makes a private highlight of a text anchor, and applies the trims
+        to the caller's older highlights that it overlaps, in one transaction. If
+        any part fails, nothing changes. A reader has at most 1000 highlights in a
+        document, a quote has at most 20000 characters, and a request has at most
+        100 trims of at most 2 anchors.
+      parameters:
+      - description: Document ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Color, anchor and trims
+        in: body
+        name: highlight
+        required: true
+        schema:
+          $ref: '#/definitions/server.createHighlightRequest'
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/server.highlightResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+      summary: Create highlight
+      tags:
+      - highlights
+  /v1/documents/{id}/highlights/{highlight_id}:
+    delete:
+      description: Deletes the caller's highlight. A highlight of another reader or
+        document answers 404, as an id that does not exist.
+      parameters:
+      - description: Document ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Highlight ID
+        in: path
+        name: highlight_id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+      summary: Delete highlight
+      tags:
+      - highlights
+    patch:
+      consumes:
+      - application/json
+      description: Changes the color of the caller's highlight. A highlight of another
+        reader or document answers 404, as an id that does not exist.
+      parameters:
+      - description: Document ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Highlight ID
+        in: path
+        name: highlight_id
+        required: true
+        type: string
+      - description: The new color
+        in: body
+        name: update
+        required: true
+        schema:
+          $ref: '#/definitions/server.patchHighlightRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/server.highlightResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/server.errorEnvelope'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+      summary: Recolor highlight
+      tags:
+      - highlights
   /v1/documents/{id}/link:
     get:
       parameters:

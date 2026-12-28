@@ -1637,6 +1637,203 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/documents/{id}/highlights": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "description": "Lists the caller's private highlights of the document. A highlight is never shown to another reader, whatever their role.",
+                "tags": [
+                    "highlights"
+                ],
+                "summary": "List highlights",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Document ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.listResponse-server_highlightResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "description": "Makes a private highlight of a text anchor, and applies the trims to the caller's older highlights that it overlaps, in one transaction. If any part fails, nothing changes. A reader has at most 1000 highlights in a document, a quote has at most 20000 characters, and a request has at most 100 trims of at most 2 anchors.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "highlights"
+                ],
+                "summary": "Create highlight",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Document ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Color, anchor and trims",
+                        "name": "highlight",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.createHighlightRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/server.highlightResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/documents/{id}/highlights/{highlight_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "description": "Deletes the caller's highlight. A highlight of another reader or document answers 404, as an id that does not exist.",
+                "tags": [
+                    "highlights"
+                ],
+                "summary": "Delete highlight",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Document ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Highlight ID",
+                        "name": "highlight_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "description": "Changes the color of the caller's highlight. A highlight of another reader or document answers 404, as an id that does not exist.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "highlights"
+                ],
+                "summary": "Recolor highlight",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Document ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Highlight ID",
+                        "name": "highlight_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The new color",
+                        "name": "update",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.patchHighlightRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.highlightResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/server.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/documents/{id}/link": {
             "get": {
                 "security": [
@@ -3925,6 +4122,36 @@ const docTemplate = `{
                 }
             }
         },
+        "server.createHighlightRequest": {
+            "type": "object",
+            "properties": {
+                "anchor": {
+                    "$ref": "#/definitions/repo.Anchor"
+                },
+                "color": {
+                    "type": "string",
+                    "enum": [
+                        "green",
+                        "amber",
+                        "red"
+                    ]
+                },
+                "seq": {
+                    "description": "Seq is the seq of the document that the anchor is on, as for a comment.",
+                    "type": "integer"
+                },
+                "trims": {
+                    "description": "Trims are the caller's older highlights that the new one overlaps. A\ntrim with no anchors deletes its highlight, one anchor replaces the\nanchor, and two split it. An id that is not the caller's highlight in\nthe document is skipped.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/server.highlightTrimRequest"
+                    }
+                },
+                "version_id": {
+                    "type": "string"
+                }
+            }
+        },
         "server.createServiceAccountResponse": {
             "type": "object",
             "properties": {
@@ -4296,6 +4523,54 @@ const docTemplate = `{
                 }
             }
         },
+        "server.highlightResponse": {
+            "type": "object",
+            "properties": {
+                "anchor": {
+                    "$ref": "#/definitions/repo.Anchor"
+                },
+                "color": {
+                    "type": "string",
+                    "enum": [
+                        "green",
+                        "amber",
+                        "red"
+                    ]
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_on_version_id": {
+                    "type": "string"
+                },
+                "current_placement": {
+                    "$ref": "#/definitions/server.commentPlacementResponse"
+                },
+                "document_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.highlightTrimRequest": {
+            "type": "object",
+            "properties": {
+                "anchors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.Anchor"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
         "server.listResponse-repo_AccessRequest": {
             "type": "object",
             "properties": {
@@ -4413,6 +4688,17 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/server.headingResponse"
+                    }
+                }
+            }
+        },
+        "server.listResponse-server_highlightResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/server.highlightResponse"
                     }
                 }
             }
@@ -4536,6 +4822,19 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "server.patchHighlightRequest": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string",
+                    "enum": [
+                        "green",
+                        "amber",
+                        "red"
+                    ]
                 }
             }
         },

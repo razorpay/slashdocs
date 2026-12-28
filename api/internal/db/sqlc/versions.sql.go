@@ -66,6 +66,8 @@ WITH ops AS (
   UPDATE document_ops SET version_id = $2::text WHERE version_id = $1::text
 ), made AS (
   UPDATE comments SET created_on_version_id = $2::text WHERE created_on_version_id = $1::text
+), highlighted AS (
+  UPDATE highlights SET created_on_version_id = $2::text WHERE created_on_version_id = $1::text
 ), placed AS (
   UPDATE comment_placements c SET version_id = $2::text
   WHERE c.version_id = $1::text AND NOT EXISTS (

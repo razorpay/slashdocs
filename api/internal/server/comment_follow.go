@@ -14,6 +14,7 @@ import (
 
 	"github.com/razorpay/slashdocs/api/internal/auth"
 	"github.com/razorpay/slashdocs/api/internal/repo"
+	"github.com/razorpay/slashdocs/internal/render"
 	"github.com/razorpay/slashdocs/internal/textedit"
 )
 
@@ -81,17 +82,26 @@ func (f *followers) start(docID string, follow func()) {
 	}()
 }
 
-// followAnchors moves the text comments of the document to the live
-// document, as Google Docs does: the text of each anchor shrinks and grows
-// with the changes after the seq that the anchor is on, and text put in at
-// its ends stays out of it. An anchor whose text is all gone, or whose seq
+// followAnchors moves the text comments and the highlights of the document to
+// the live document, as Google Docs does: the text of each anchor shrinks and
+// grows with the changes after the seq that the anchor is on, and text put in
+// at its ends stays out of it. An anchor whose text is all gone, or whose seq
 // the log no longer holds, keeps its quote. Two calls at one time cannot
 // move an anchor twice: a move applies only while the anchor is on the seq
 // that the move started from.
+//
+// The highlights of all readers move, not only those of the reader who made
+// the request: the log is not kept for ever, so an anchor that waits too long
+// can no longer move. moved holds the comments only. A highlight is private,
+// so its move gives no event to anyone.
 func (h handlers) followAnchors(ctx context.Context, docID string) (moved []string, err error) {
 	r := h.deps.repository
 	behind, err := r.AnchorsBehind(ctx, docID)
-	if err != nil || len(behind) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	highlights, err := r.HighlightAnchorsBehind(ctx, docID)
+	if err != nil || len(behind)+len(highlights) == 0 {
 		return nil, err
 	}
 	d, err := r.GetDocument(ctx, docID)
@@ -102,34 +112,68 @@ func (h handlers) followAnchors(ctx context.Context, docID string) (moved []stri
 	if err != nil {
 		return nil, err
 	}
-	now := renderedBodyText(string(d.Format.Page(live)))
-	texts := map[int64]*renderedText{}
-	for i, f := range behind {
-		text, ok := texts[f.Seq]
-		if !ok {
-			before, _, err := r.GetVersionHTMLAt(ctx, d.CurrentVersionID, f.Seq)
-			if err != nil && !errors.Is(err, repo.ErrStale) {
-				return nil, err
-			}
-			if before != nil {
-				t := renderedBodyText(string(d.Format.Page(before)))
-				text = &t
-			}
-			texts[f.Seq] = text
+	f := anchorFollower{ctx: ctx, r: r, versionID: d.CurrentVersionID, now: renderedBodyText(string(d.Format.Page(live))), format: d.Format, texts: map[int64]*renderedText{}}
+	for i, c := range behind {
+		anchor, err := f.follow(c.Anchor, c.Seq)
+		if err != nil {
+			return nil, err
 		}
-		if text != nil {
-			behind[i].Anchor = followText(f.Anchor, *text, now)
-			if behind[i].Anchor.Quote != f.Anchor.Quote {
-				moved = append(moved, f.CommentID)
-			}
+		behind[i].Anchor = anchor
+		if anchor.Quote != c.Anchor.Quote {
+			moved = append(moved, c.CommentID)
 		}
+	}
+	for i, hl := range highlights {
+		anchor, err := f.follow(hl.Anchor, hl.Seq)
+		if err != nil {
+			return nil, err
+		}
+		highlights[i].Anchor = anchor
 	}
 	// A write that made another version the current one during the reads
 	// can make a seq of the anchors look gone. The next follow moves them.
 	if again, err := r.GetDocument(ctx, docID); err != nil || again.CurrentVersionID != d.CurrentVersionID {
 		return nil, err
 	}
+	if err := r.MoveHighlightAnchors(ctx, highlights, seq); err != nil {
+		return nil, err
+	}
+	if len(behind) == 0 {
+		return nil, nil
+	}
 	return moved, r.MoveAnchors(ctx, behind, seq)
+}
+
+// anchorFollower gives anchors their place in the live text. It reads the text
+// at each seq once, for all the anchors of the document.
+type anchorFollower struct {
+	ctx       context.Context
+	r         repo.Repository
+	versionID string
+	format    render.Format
+	now       renderedText
+	texts     map[int64]*renderedText
+}
+
+// follow gives the anchor, which is on the document at seq, its place in the
+// live text. An anchor whose seq the log no longer holds stays as it is.
+func (f *anchorFollower) follow(a repo.Anchor, seq int64) (repo.Anchor, error) {
+	text, ok := f.texts[seq]
+	if !ok {
+		before, _, err := f.r.GetVersionHTMLAt(f.ctx, f.versionID, seq)
+		if err != nil && !errors.Is(err, repo.ErrStale) {
+			return a, err
+		}
+		if before != nil {
+			t := renderedBodyText(string(f.format.Page(before)))
+			text = &t
+		}
+		f.texts[seq] = text
+	}
+	if text == nil {
+		return a, nil
+	}
+	return followText(a, *text, f.now), nil
 }
 
 // followText gives the text anchor a, on the text before, its place in the

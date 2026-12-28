@@ -307,6 +307,20 @@ type HiddenFeaturedItem struct {
 	HiddenAt      pgtype.Timestamptz
 }
 
+// One row per private highlight. The owner is (principal_type, principal_id). No query may return a highlight to anyone else.
+type Highlight struct {
+	ID                 string
+	DocumentID         string
+	CreatedOnVersionID string
+	PrincipalType      string
+	PrincipalID        string
+	Color              string
+	AnchorJson         []byte
+	AnchorSeq          int64
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type NotificationPreference struct {
 	PrincipalType string
 	PrincipalID   string

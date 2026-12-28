@@ -385,6 +385,10 @@ func (s *Server) routes(deps dependencies) {
 	// (followLater). Comment updates have their own budget, so that other
 	// activity does not block them.
 	commentLimit := activityRateLimit(300)
+	// A highlight write is one click or key of a reader, and a create can
+	// trim older highlights. It has a budget of its own, so that other
+	// activity does not block it.
+	highlightLimit := activityRateLimit(300)
 	// A change of access wakes the open streams of each document that it
 	// affects, and a change of a folder wakes all open streams.
 	accessLimit := activityRateLimit(30)
@@ -448,6 +452,10 @@ func (s *Server) routes(deps dependencies) {
 	authed.PUT("/documents/:id/comments/:comment_id/reactions/:emoji", h.putCommentReaction)
 	authed.DELETE("/documents/:id/comments/:comment_id/reactions/:emoji", h.deleteCommentReaction)
 	authed.PUT("/documents/:id/comments/:comment_id/read", h.markCommentThreadRead)
+	authed.GET("/documents/:id/highlights", h.listHighlights)
+	authed.POST("/documents/:id/highlights", highlightLimit, h.createHighlight)
+	authed.PATCH("/documents/:id/highlights/:highlight_id", highlightLimit, h.patchHighlight)
+	authed.DELETE("/documents/:id/highlights/:highlight_id", highlightLimit, h.deleteHighlight)
 	authed.POST("/folders", h.createFolder)
 	authed.GET("/folders", h.listFolders)
 	authed.GET("/folders/:id", h.getFolder)

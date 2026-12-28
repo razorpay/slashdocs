@@ -41,6 +41,10 @@ var ErrForbidden = errors.New("forbidden")
 var ErrInvalidCommentBody = errors.New("invalid comment body")
 var ErrInvalidCommentMention = errors.New("invalid comment mention")
 
+// ErrTooManyHighlights reports a create that would give a reader more than
+// MaxHighlights highlights in a document.
+var ErrTooManyHighlights = errors.New("too many highlights")
+
 // Ownership-transfer state errors, shared by all repository implementations so
 // handlers can map them to responses without matching on message text.
 var (
@@ -603,6 +607,39 @@ type FollowedAnchor struct {
 	Seq       int64
 }
 
+// MaxHighlights is the most highlights that one reader has in one document.
+const MaxHighlights = 1000
+
+// Highlight is a private highlight of one reader. Its owner is not a field:
+// the repository only gives a highlight to its owner.
+type Highlight struct {
+	ID         string `json:"id"`
+	DocumentID string `json:"document_id"`
+	VersionID  string `json:"version_id"`
+	Color      string `json:"color"`
+	// Anchor is a text anchor, never a point.
+	Anchor Anchor `json:"anchor"`
+	// Seq is the seq of the document that Anchor is on.
+	Seq       int64  `json:"seq"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// HighlightTrim gives an older highlight of the reader the anchors that stay
+// after a new highlight covers a part of it: none deletes it, one replaces its
+// anchor, and two split it.
+type HighlightTrim struct {
+	ID      string
+	Anchors []Anchor
+}
+
+// FollowedHighlight is the anchor of a highlight, on the document at Seq.
+type FollowedHighlight struct {
+	ID     string
+	Anchor Anchor
+	Seq    int64
+}
+
 // CommentReaction is one principal's acknowledgement of a comment with one
 // emoji slug. The repository returns the raw rows in first-reaction order;
 // grouping them into per-emoji counts, and deciding whether the current
@@ -866,6 +903,29 @@ type Repository interface {
 	// MoveAnchors gives each text comment of moves its anchor, on the
 	// document at seq, when its anchor is still on the seq of the move.
 	MoveAnchors(ctx context.Context, moves []FollowedAnchor, seq int64) error
+	// HighlightAnchorsBehind returns the highlights of all readers of the
+	// document whose anchors are on a seq before the live document. Only the
+	// follow of anchors uses it: it names no owner and no color.
+	HighlightAnchorsBehind(ctx context.Context, documentID string) ([]FollowedHighlight, error)
+	// MoveHighlightAnchors gives each highlight of moves its anchor, on the
+	// document at seq, when its anchor is still on the seq of the move.
+	MoveHighlightAnchors(ctx context.Context, moves []FollowedHighlight, seq int64) error
+	// ListHighlights returns the highlights that owner has in the document.
+	ListHighlights(ctx context.Context, documentID string, owner auth.Principal) ([]Highlight, error)
+	// CreateHighlight makes a highlight of owner, whose anchor is on the
+	// document at seq, and applies trims to older highlights of owner, in
+	// one transaction. A trim of a highlight that owner does not have in the
+	// document, as one that was deleted, is skipped. It returns ErrNotFound
+	// when versionID is not a version of the document, and
+	// ErrTooManyHighlights when owner would pass MaxHighlights.
+	CreateHighlight(ctx context.Context, documentID, versionID, color string, anchor Anchor, seq int64, trims []HighlightTrim, owner auth.Principal) (Highlight, error)
+	// UpdateHighlightColor sets the color of a highlight of owner. It
+	// returns ErrNotFound for a highlight that owner does not have in the
+	// document.
+	UpdateHighlightColor(ctx context.Context, documentID, id, color string, owner auth.Principal) (Highlight, error)
+	// DeleteHighlight deletes a highlight of owner, with the same
+	// ErrNotFound as UpdateHighlightColor.
+	DeleteHighlight(ctx context.Context, documentID, id string, owner auth.Principal) error
 	CreateCommentReply(ctx context.Context, documentID, parentCommentID, body string, author auth.Principal, mentions []CommentMention) (Comment, error)
 	GetComment(ctx context.Context, id string) (Comment, error)
 	ListComments(ctx context.Context, documentID, status, versionID string) ([]Comment, error)

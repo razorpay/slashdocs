@@ -317,6 +317,8 @@ WITH ops AS (
   UPDATE document_ops SET version_id = @parent_version_id::text WHERE version_id = @id::text
 ), made AS (
   UPDATE comments SET created_on_version_id = @parent_version_id::text WHERE created_on_version_id = @id::text
+), highlighted AS (
+  UPDATE highlights SET created_on_version_id = @parent_version_id::text WHERE created_on_version_id = @id::text
 ), placed AS (
   UPDATE comment_placements c SET version_id = @parent_version_id::text
   WHERE c.version_id = @id::text AND NOT EXISTS (
