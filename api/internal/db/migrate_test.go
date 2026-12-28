@@ -96,8 +96,8 @@ func TestCommentMentionMigrationsSplitTriggerFromLegacyCleanup(t *testing.T) {
 	}
 	assertMentionMigrationObjects(t, database)
 	version, err := goose.GetDBVersion(database)
-	if err != nil || version != 47 {
-		t.Fatalf("migration version = %d, %v; want 47", version, err)
+	if err != nil || version != 48 {
+		t.Fatalf("migration version = %d, %v; want 48", version, err)
 	}
 
 	// The cleanup cannot reconstruct markers, so migration 19's Down is a
@@ -172,6 +172,71 @@ func TestCommentReadsMigration(t *testing.T) {
 	var table sql.NullString
 	if err := database.QueryRow(`SELECT to_regclass('public.comment_reads')::text`).Scan(&table); err != nil || table.Valid {
 		t.Fatalf("comment_reads after Down = %v, %v; want gone", table, err)
+	}
+}
+
+// Migration 48 adds private highlights. A highlight goes with its document,
+// the checks refuse an unknown color and a reader that cannot sign in, and
+// the migration goes down and up again.
+func TestHighlightsMigration(t *testing.T) {
+	databaseURL := testdb.New(t)
+	database, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	setMigrationTestFS(t)
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	// The database is at the latest version, which has the highlights.
+	for _, statement := range []string{
+		`INSERT INTO users(id, email, name) VALUES ('usr_migration', 'migration@example.com', 'admin')`,
+		`INSERT INTO documents(id, title, owner_id, owner_type) VALUES ('doc_migration', 'Migration', 'usr_migration', 'user')`,
+		`INSERT INTO versions(id, document_id, number, html_blob_key, sha256, created_by_type, created_by_id, seq) VALUES ('ver_migration', 'doc_migration', 1, 'migration.html', 'sha', 'user', 'usr_migration', 0)`,
+		`UPDATE documents SET current_version_id = 'ver_migration' WHERE id = 'doc_migration'`,
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert := func(id, principalType, principalID, color string) error {
+		_, err := database.Exec(`INSERT INTO highlights(id, document_id, created_on_version_id, principal_type, principal_id, color, anchor_json, anchor_seq)
+			VALUES ($1, 'doc_migration', 'ver_migration', $2, $3, $4, '{"quote":"q"}', 0)`, id, principalType, principalID, color)
+		return err
+	}
+	if err := insert("hlt_ok", "user", "usr_migration", "amber"); err != nil {
+		t.Fatalf("insert a highlight: %v", err)
+	}
+	for name, err := range map[string]error{
+		"unknown color":   insert("hlt_color", "user", "usr_migration", "blue"),
+		"anonymous":       insert("hlt_anon", "anonymous", "x", "green"),
+		"empty principal": insert("hlt_empty", "user", "", "green"),
+	} {
+		if err == nil {
+			t.Errorf("a highlight with %s was accepted", name)
+		}
+	}
+	if _, err := database.Exec(`DELETE FROM documents WHERE id = 'doc_migration'`); err != nil {
+		t.Fatalf("delete the document: %v", err)
+	}
+	var n int
+	if err := database.QueryRow(`SELECT count(*) FROM highlights`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("highlights after the document went = %d, %v; want 0", n, err)
+	}
+	setMigrationTestFS(t)
+	if err := goose.DownTo(database, "migrations", 47); err != nil {
+		t.Fatalf("down migration 48: %v", err)
+	}
+	var table sql.NullString
+	if err := database.QueryRow(`SELECT to_regclass('public.highlights')::text`).Scan(&table); err != nil || table.Valid {
+		t.Fatalf("highlights after Down = %v, %v; want gone", table, err)
+	}
+	if err := aidb.Migrate(databaseURL); err != nil {
+		t.Fatalf("migrate to 48 again: %v", err)
+	}
+	if err := database.QueryRow(`SELECT to_regclass('public.highlights')::text`).Scan(&table); err != nil || !table.Valid {
+		t.Fatalf("highlights after Up again = %v, %v; want there", table, err)
 	}
 }
 
