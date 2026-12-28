@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -236,8 +238,8 @@ func humanize(hint string, x any) string {
 			return "No contexts."
 		}
 		var lines []string
-		for name, raw := range ctxs {
-			cx, _ := raw.(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(ctxs)) {
+			cx, _ := ctxs[name].(map[string]any)
 			prefix := " "
 			if name == active {
 				prefix = "*"

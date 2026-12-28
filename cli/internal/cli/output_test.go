@@ -116,6 +116,19 @@ func TestPushSaysWhenTheSavedVersionHoldsEditsOfOtherPeople(t *testing.T) {
 	}
 }
 
+func TestHumanizeSortsContexts(t *testing.T) {
+	contexts := map[string]any{}
+	for _, name := range []string{"d", "b", "e", "a", "c"} {
+		contexts[name] = map[string]any{"server": "https://" + name}
+	}
+	want := "a  server=https://a\n* b  server=https://b\nc  server=https://c\nd  server=https://d\ne  server=https://e"
+	for range 20 {
+		if got := humanize("", map[string]any{"active_context": "b", "contexts": contexts}); got != want {
+			t.Fatalf("contexts = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestHumanizeShowsTheRepliesOfAThread(t *testing.T) {
 	t.Parallel()
 	alice := map[string]any{"type": "user", "id": "usr_1", "name": "Alice"}
