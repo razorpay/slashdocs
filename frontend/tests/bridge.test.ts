@@ -254,3 +254,100 @@ test("reveals a hidden tab or collapsed details when watch arrives before paint"
   expect(det.open).toBe(true);
   expect(detMark.scrollIntoView).toHaveBeenCalledTimes(2);
 });
+
+// A heading inside a tab that is not shown opens that tab, as a thread in
+// that tab does, before it scrolls to the heading.
+test("a heading link opens a tab that hides its heading", async () => {
+  const source = `<!doctype html>
+<html><body>
+<div role="tablist">
+  <button role="tab" id="tab-one" aria-controls="panel-one" aria-selected="true">One</button>
+  <button role="tab" id="tab-two" aria-controls="panel-two" aria-selected="false">Two</button>
+</div>
+<section role="tabpanel" id="panel-one" aria-labelledby="tab-one"><p>Shown words</p></section>
+<section role="tabpanel" id="panel-two" aria-labelledby="tab-two" hidden><h2 id="in-tab">Hidden heading</h2></section>
+</body></html>`;
+  const tagged = tagSource(await parseSource(source));
+  const d = frame.contentDocument!;
+  d.replaceChild(
+    d.importNode(
+      new DOMParser().parseFromString(tagged, "text/html").documentElement,
+      true,
+    ),
+    d.documentElement,
+  );
+  d.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) =>
+    tab.addEventListener("click", () => {
+      const open = d.getElementById(tab.getAttribute("aria-controls")!);
+      d.querySelectorAll('[role="tabpanel"]').forEach((panel) =>
+        panel.toggleAttribute("hidden", panel !== open),
+      );
+    }),
+  );
+  const panel = d.getElementById("panel-two")!;
+  const heading = d.getElementById("in-tab")!;
+  heading.getClientRects = () =>
+    panel.hasAttribute("hidden")
+      ? []
+      : ([new DOMRect(0, 0, 40, 16)] as unknown as DOMRectList);
+  heading.scrollIntoView = vi.fn();
+  heading.animate = vi.fn() as unknown as Element["animate"];
+  fromApp({ type: "slashdocs:navigate-heading", id: "in-tab" });
+  expect(panel.hasAttribute("hidden")).toBe(false);
+  expect(d.getElementById("panel-one")!.hasAttribute("hidden")).toBe(true);
+  expect(heading.scrollIntoView).toHaveBeenCalledWith({
+    block: "start",
+    behavior: "instant",
+  });
+});
+
+test("a heading link from before a section was renumbered finds the heading", async () => {
+  const source = `<!doctype html>
+<html><body>
+<h2 id="10-shared-skills">10. Shared skills</h2>
+<h2 id="11-next-steps-proposals">11. Next steps: proposals</h2>
+</body></html>`;
+  const tagged = tagSource(await parseSource(source));
+  const d = frame.contentDocument!;
+  d.replaceChild(
+    d.importNode(
+      new DOMParser().parseFromString(tagged, "text/html").documentElement,
+      true,
+    ),
+    d.documentElement,
+  );
+  const heading = d.getElementById("11-next-steps-proposals")!;
+  heading.getClientRects = () => [new DOMRect(0, 0, 40, 16)] as unknown as DOMRectList;
+  heading.scrollIntoView = vi.fn();
+  heading.animate = vi.fn() as unknown as Element["animate"];
+  fromApp({ type: "slashdocs:navigate-heading", id: "10-next-steps-proposals" });
+  expect(heading.scrollIntoView).toHaveBeenCalledTimes(1);
+});
+
+test("a heading link whose old number could name two headings goes nowhere", async () => {
+  const source = `<!doctype html>
+<html><body>
+<h2 id="11-next-steps">11. Next steps</h2>
+<h2 id="12-next-steps">12. Next steps</h2>
+</body></html>`;
+  const tagged = tagSource(await parseSource(source));
+  const d = frame.contentDocument!;
+  d.replaceChild(
+    d.importNode(
+      new DOMParser().parseFromString(tagged, "text/html").documentElement,
+      true,
+    ),
+    d.documentElement,
+  );
+  const first = d.getElementById("11-next-steps")!;
+  const second = d.getElementById("12-next-steps")!;
+  for (const heading of [first, second]) {
+    heading.getClientRects = () =>
+      [new DOMRect(0, 0, 40, 16)] as unknown as DOMRectList;
+    heading.scrollIntoView = vi.fn();
+    heading.animate = vi.fn() as unknown as Element["animate"];
+  }
+  fromApp({ type: "slashdocs:navigate-heading", id: "10-next-steps" });
+  expect(first.scrollIntoView).not.toHaveBeenCalled();
+  expect(second.scrollIntoView).not.toHaveBeenCalled();
+});

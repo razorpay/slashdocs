@@ -1474,36 +1474,25 @@ type Theme = "dark" | "light";
   // not the reader's click into the document: the app keeps the thread open.
   let revealingRegion = false;
 
-  // revealHiddenMarks opens the region that hides the text of a thread, so
-  // that the thread has a box to open beside. A document may keep its text
-  // in a closed <details>, or in a tab that is not the one on screen: the
-  // mark is there, but it has no box, and a thread with no box never opens.
-  // An ancestor <details> opens, and a panel that is a tabpanel takes its
-  // tab, as a reader would. Text hidden some other way stays as it is: the
-  // app then opens the thread with no anchor.
-  // Returns true once the mark exists (already visible or revealed), or false
-  // when the mark is not in the DOM yet so paint / mutation repair can retry.
-  function revealHiddenMarks(id: string): boolean {
-    const d = doc();
-    if (!d) return false;
-    const cid = CSS.escape(id);
-    const mark = d.querySelector(
-      `mark.slashdocs-mark[data-cid="${cid}"],.slashdocs-svg-mark-rect[data-cid="${cid}"]`,
-    );
-    if (!mark) return false;
-    const shows = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 || r.height > 0;
-    };
+  // revealHiddenAncestors opens the region that hides target, so that an
+  // anchor in it gets a box to open beside or scroll to. A document may keep
+  // its text in a closed <details>, or in a tab that is not the one on
+  // screen: an ancestor <details> opens, and a panel that is a tabpanel takes
+  // its tab, as a reader would. Text hidden some other way stays as it is.
+  function revealHiddenAncestors(
+    d: Document,
+    target: Element,
+    shows: (el: Element) => boolean,
+  ): boolean {
     let revealed = false;
     const panels: Element[] = [];
-    for (let el = mark.parentElement; el && el !== d.body; el = el.parentElement) {
+    for (let el = target.parentElement; el && el !== d.body; el = el.parentElement) {
       if (el.tagName === "DETAILS" && !(el as HTMLDetailsElement).open) {
         // Closed <details> body uses content-visibility:hidden in modern
         // browsers, which can still report a non-zero bounding rect at the
-        // <summary>. Open it unless the mark is inside the <summary> itself.
+        // <summary>. Open it unless the target is inside the <summary> itself.
         const summary = Array.from(el.children).find((c) => c.tagName === "SUMMARY");
-        if (!summary?.contains(mark)) {
+        if (!summary?.contains(target)) {
           (el as HTMLDetailsElement).open = true;
           revealed = true;
         }
@@ -1511,7 +1500,7 @@ type Theme = "dark" | "light";
         panels.push(el);
       }
     }
-    if (!shows(mark)) {
+    if (!shows(target)) {
       // Open ancestor tabpanels outermost-first so outer tabs expose inner
       // tablists before clicking inner tabs.
       for (const panel of panels.reverse()) {
@@ -1531,6 +1520,30 @@ type Theme = "dark" | "light";
         }
       }
     }
+    return revealed;
+  }
+
+  // revealHiddenMarks opens the region that hides the text of a thread, so
+  // that the thread has a box to open beside. A document may keep its text
+  // in a closed <details>, or in a tab that is not the one on screen: the
+  // mark is there, but it has no box, and a thread with no box never opens.
+  // Text hidden some other way stays as it is: the app then opens the thread
+  // with no anchor.
+  // Returns true once the mark exists (already visible or revealed), or false
+  // when the mark is not in the DOM yet so paint / mutation repair can retry.
+  function revealHiddenMarks(id: string): boolean {
+    const d = doc();
+    if (!d) return false;
+    const cid = CSS.escape(id);
+    const mark = d.querySelector(
+      `mark.slashdocs-mark[data-cid="${cid}"],.slashdocs-svg-mark-rect[data-cid="${cid}"]`,
+    );
+    if (!mark) return false;
+    const shows = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    };
+    const revealed = revealHiddenAncestors(d, mark, shows);
     if (revealed && shows(mark)) {
       if (id === watched) watchedRect = "";
       reveal(mark);
@@ -2262,6 +2275,21 @@ type Theme = "dark" | "light";
     copiedTimer = window.setTimeout(() => showCopied(""), COPIED_MS);
   }
 
+  // headingTarget finds the element of a heading link. A numbered section
+  // whose number changed in a later version keeps the rest of its generated
+  // ID, so a link made before the renumbering still finds it if that rest
+  // names one heading.
+  function headingTarget(d: Document, id: string): Element | null {
+    const exact = d.getElementById(id);
+    if (exact) return exact;
+    const wanted = id.replace(/^\d+-/, "");
+    if (wanted === id || !wanted) return null;
+    const matches = Array.from(d.querySelectorAll("h1,h2,h3,h4,h5,h6")).filter(
+      (heading) => heading.id.replace(/^\d+-/, "") === wanted,
+    );
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   function navigateHeading(id: string): void {
     pendingText = null;
     textVisibilityObserver?.disconnect();
@@ -2269,12 +2297,11 @@ type Theme = "dark" | "light";
     pendingHeading = id;
     const d = doc();
     if (!d || !id) return;
-    const target = d.getElementById(id);
+    const target = headingTarget(d, id);
     if (!target) return;
-    for (let el = target.parentElement; el; el = el.parentElement) {
-      if (el.tagName === "DETAILS") (el as HTMLDetailsElement).open = true;
-    }
-    if (!(target as HTMLElement).getClientRects().length) return;
+    const shows = (el: Element) => (el as HTMLElement).getClientRects().length > 0;
+    revealHiddenAncestors(d, target, shows);
+    if (!shows(target)) return;
     pendingHeading = "";
     target.scrollIntoView({ block: "start", behavior: "instant" });
     headingFlash?.cancel();
