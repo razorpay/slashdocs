@@ -114,9 +114,11 @@ explicit stable IDs such as `<h2 id="launch-checklist">Launch checklist</h2>`.
 Links follow the latest version unless `--version` is supplied. The headings API
 lists stored HTML headings; headings generated only by JavaScript become available
 in the viewer when created. Agents can link to a known runtime ID with
-`docs link --heading`. Following a link opens enclosing `<details>` elements;
-other custom interactions remain controlled by the document. Source HTML is not
-rewritten by these viewer conveniences.
+`docs link --heading`. A link whose heading ID differs only by a leading section
+number, as after renumbering, goes to the one heading with the same rest of the
+ID. Following a link opens enclosing `<details>` elements and tabs (`role="tab"`
+/ `role="tabpanel"`); other custom interactions remain controlled by the
+document. Source HTML is not rewritten by these viewer conveniences.
 
 ## Google Chat setup
 
